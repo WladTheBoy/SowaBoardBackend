@@ -89,6 +89,18 @@ bun run db:generate
 bun run db:migrate
 ```
 
+## Projekt- und Ticketzugriff
+
+Jedes neu erstellte Projekt wird intern dem angemeldeten Nutzer zugeordnet. Projektlisten sowie Abruf, Bearbeitung und Löschung eines Projekts sind auf diesen Eigentümer beschränkt. Tickets erben die Zugriffsrechte ihres Projekts: Ticketlisten, Einzelabrufe, Änderungen und Löschungen prüfen den Projekteigentümer. Ein Ticket kann nur einem Projekt des angemeldeten Nutzers zugeordnet werden.
+
+Die neue Spalte `projects.user_id` ist bei bestehenden Projekten zunächst `NULL`, da sich deren Ersteller rückwirkend nicht feststellen lässt. Diese Projekte und ihre Tickets werden Nutzern nicht angezeigt, bis sie manuell einem Eigentümer zugeordnet werden, zum Beispiel:
+
+```sql
+UPDATE projects
+SET user_id = '<USER_UUID>'
+WHERE user_id IS NULL;
+```
+
 ## Authentifizierung
 
 - `POST /auth/register` — Account registrieren; liefert direkt ein JWT

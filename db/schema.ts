@@ -25,8 +25,20 @@ export const ticketPriorities = pgTable("ticket_priorities", {
   value: text("value").$type<TicketPriority>().primaryKey(),
 });
 
+export const users = pgTable(
+  "users",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    username: text("username").notNull(),
+    password: text("password").notNull(),
+    isDeleted: boolean("is_deleted").notNull().default(false),
+  },
+  (table) => [unique("users_username_unique").on(table.username)],
+);
+
 export const projects = pgTable("projects", {
   id: uuid("id").defaultRandom().primaryKey(),
+  userId: uuid("user_id").references(() => users.id),
   name: text("name").notNull(),
   color: projectColorEnum("color").notNull(),
 });
@@ -49,14 +61,3 @@ export const tickets = pgTable("tickets", {
     .references(() => ticketStatuses.value),
   label: text("label").notNull(),
 });
-
-export const users = pgTable(
-  "users",
-  {
-    id: uuid("id").defaultRandom().primaryKey(),
-    username: text("username").notNull(),
-    password: text("password").notNull(),
-    isDeleted: boolean("is_deleted").notNull().default(false),
-  },
-  (table) => [unique("users_username_unique").on(table.username)],
-);

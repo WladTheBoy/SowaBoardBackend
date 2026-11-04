@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { authMiddleware, type AuthEnv } from "../auth";
 import { db } from "../db";
 import { PROJECT_COLORS, projects } from "../db/schema";
@@ -17,6 +17,11 @@ const projectInputSchema = z.object({
 
 const projectIdParams = z.object({ id: z.uuid() });
 const errorSchema = z.object({ error: z.string() });
+const projectFields = {
+  id: projects.id,
+  name: projects.name,
+  color: projects.color,
+};
 
 function isReferencedProject(error: unknown): boolean {
   let current = error;
@@ -66,8 +71,11 @@ projectsRoutes.openapi(
     try {
       const [project] = await db
         .insert(projects)
-        .values(c.req.valid("json"))
-        .returning();
+        .values({
+          ...c.req.valid("json"),
+          userId: c.get("authenticatedUser").id,
+        })
+        .returning(projectFields);
       return c.json(project!, 201);
     } catch (error) {
       reportDatabaseError("creation", error);
@@ -96,7 +104,13 @@ projectsRoutes.openapi(
   }),
   async (c) => {
     try {
-      return c.json(await db.select().from(projects), 200);
+      return c.json(
+        await db
+          .select(projectFields)
+          .from(projects)
+          .where(eq(projects.userId, c.get("authenticatedUser").id)),
+        200,
+      );
     } catch (error) {
       reportDatabaseError("listing", error);
       return c.json({ error: "Could not list projects" }, 500);
@@ -130,9 +144,14 @@ projectsRoutes.openapi(
   async (c) => {
     try {
       const [project] = await db
-        .select()
+        .select(projectFields)
         .from(projects)
-        .where(eq(projects.id, c.req.valid("param").id))
+        .where(
+          and(
+            eq(projects.id, c.req.valid("param").id),
+            eq(projects.userId, c.get("authenticatedUser").id),
+          ),
+        )
         .limit(1);
       if (!project) {
         return c.json({ error: "Project not found" }, 404);
@@ -185,8 +204,13 @@ projectsRoutes.openapi(
       const [project] = await db
         .update(projects)
         .set(c.req.valid("json"))
-        .where(eq(projects.id, c.req.valid("param").id))
-        .returning();
+        .where(
+          and(
+            eq(projects.id, c.req.valid("param").id),
+            eq(projects.userId, c.get("authenticatedUser").id),
+          ),
+        )
+        .returning(projectFields);
       if (!project) {
         return c.json({ error: "Project not found" }, 404);
       }
@@ -227,7 +251,12 @@ projectsRoutes.openapi(
     try {
       const [project] = await db
         .delete(projects)
-        .where(eq(projects.id, c.req.valid("param").id))
+        .where(
+          and(
+            eq(projects.id, c.req.valid("param").id),
+            eq(projects.userId, c.get("authenticatedUser").id),
+          ),
+        )
         .returning({ id: projects.id });
       if (!project) {
         return c.json({ error: "Project not found" }, 404);
