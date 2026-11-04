@@ -1,11 +1,42 @@
 import { swaggerUI } from "@hono/swagger-ui";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { sql } from "drizzle-orm";
+import { cors } from "hono/cors";
 import { stringify } from "yaml";
 import { db } from "./db";
+import { authRoutes } from "./routes/auth";
+import { projectsRoutes } from "./routes/projects";
+import { ticketsRoutes } from "./routes/tickets";
 import { usersRoutes } from "./routes/users";
 
 const app = new OpenAPIHono();
+
+const corsOrigins = (
+  Bun.env.CORS_ORIGIN ?? "http://localhost:5173,http://127.0.0.1:5173"
+)
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+if (corsOrigins.length === 0) {
+  throw new Error("CORS_ORIGIN must contain at least one frontend origin");
+}
+
+app.use(
+  "*",
+  cors({
+    origin: corsOrigins,
+    allowMethods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allowHeaders: ["Content-Type", "Authorization"],
+    maxAge: 600,
+  }),
+);
+
+app.openAPIRegistry.registerComponent("securitySchemes", "BearerAuth", {
+  type: "http",
+  scheme: "bearer",
+  bearerFormat: "JWT",
+});
 
 app.openapi(
   createRoute({
@@ -72,15 +103,27 @@ app.openapi(
 );
 
 app.route("/", usersRoutes);
+app.route("/", authRoutes);
+app.route("/", projectsRoutes);
+app.route("/", ticketsRoutes);
 
 const openApiConfig = {
-  openapi: "3.1.0",
+  openapi: "3.1.0" as const,
   info: {
     title: "SowaBoard Backend API",
     version: "1.0.0",
     description: "API documentation for the SowaBoard backend.",
   },
-} as const;
+  tags: [
+    { name: "Health", description: "Backend and database health checks." },
+    { name: "Auth", description: "Registration, login, and JWT account endpoints." },
+    { name: "Users", description: "User management endpoints." },
+    { name: "Projects", description: "Project management endpoints." },
+    { name: "Tickets", description: "Ticket management endpoints." },
+    { name: "Ticket Statuses", description: "Available ticket status values." },
+    { name: "Ticket Priorities", description: "Available ticket priority values." },
+  ],
+};
 
 app.get("/openapi.yaml", (c) =>
   c.body(stringify(app.getOpenAPI31Document(openApiConfig)), 200, {

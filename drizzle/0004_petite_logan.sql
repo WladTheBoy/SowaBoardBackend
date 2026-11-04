@@ -1,0 +1,2 @@
+CREATE TYPE "public"."project_color" AS ENUM('violet', 'orange', 'cyan');--> statement-breakpoint
+ALTER TABLE "projects" ALTER COLUMN "color" SET DATA TYPE "public"."project_color" USING "color"::"public"."project_color";

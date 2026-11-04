@@ -15,7 +15,15 @@
 
 2. `.env.example` nach `.env` kopieren und `DATABASE_URL` durch den PostgreSQL-Verbindungsstring deiner Datenbank ersetzen. Bei einem Cloud-Anbieter verwendest du dessen Verbindungsstring samt eventuell erforderlicher Parameter.
 
-   `.env` ist in `.gitignore` eingetragen. Zugangsdaten gehören nicht ins Repository.
+   Erzeuge außerdem ein starkes JWT-Geheimnis (mindestens 32 zufällige Bytes) und trage es als `JWT_SECRET` in `.env` ein:
+
+   ```powershell
+   bun -e "console.log(Bun.randomBytes(32).toString('base64url'))"
+   ```
+
+   Setze `CORS_ORIGIN` auf die exakte Frontend-Origin (Schema, Host und Port), zum Beispiel `http://localhost:5173` für Vite. Mehrere Origins können kommasepariert angegeben werden. Ohne Eintrag sind `localhost:5173` und `127.0.0.1:5173` erlaubt. Nach Änderungen an `.env` das Backend neu starten.
+
+   `.env` ist in `.gitignore` eingetragen. Zugangsdaten und JWT-Geheimnis gehören nicht ins Repository. Das Backend startet nicht ohne gültiges `JWT_SECRET`.
 
 3. Backend im Entwicklungsmodus starten (startet automatisch neu, wenn sich Dateien ändern):
 
@@ -53,7 +61,43 @@ Die User-Endpunkte sind in Swagger unter `/docs` beschrieben:
 
 Passwörter müssen mindestens 8 Zeichen lang sein und werden mit Bun gehasht in der Datenbank gespeichert. API-Antworten enthalten nie Passwort oder Hash. Usernamen müssen zwischen 3 und 50 Zeichen lang sein und eindeutig sein. `DELETE /users/{id}` setzt `is_deleted` auf `true`, statt den Datensatz physisch zu entfernen. Gelöschte User werden in Listen und bei Einzelabrufen nicht mehr angezeigt; neue User starten mit `is_deleted = false`.
 
-**Wichtig:** Diese CRUD-Endpunkte haben noch keine Authentifizierung. Sie sind für lokale Entwicklung gedacht und sollten nicht öffentlich bereitgestellt werden, bevor Zugriffsschutz eingerichtet ist.
+Alle User-, Projekt- und Ticket-CRUD-Endpunkte erfordern ein gültiges JWT. Gelöschte Accounts werden bei jeder JWT-Prüfung abgewiesen.
+
+Die Projekt-Endpunkte sind in Swagger unter `/docs` beschrieben:
+
+- `POST /projects` — Projekt anlegen (`name`, `color`)
+- `GET /projects` und `GET /projects/{id}` — Projekte abrufen
+- `PATCH /projects/{id}` — Projekt ändern
+- `DELETE /projects/{id}` — Projekt löschen; solange Tickets darauf verweisen, kommt `409 Conflict`
+
+Projekt-IDs werden als UUID erzeugt und als String zurückgegeben. Farben sind auf `violet`, `orange` und `cyan` beschränkt. `tickets.projectId` ist ein Fremdschlüssel auf `projects.id`, daher muss ein Projekt existieren, bevor Tickets dafür erstellt werden können.
+
+Die Ticket-Tabelle und ihre Status-/Prioritätswerte werden ebenfalls über Drizzle verwaltet. Ticket-Status und -Priorität werden als Referenzen auf Lookup-Tabellen gespeichert. `assignee` bleibt vorerst ein einfacher String, da es noch keine Zuordnungstabelle gibt.
+
+Ticket-Endpunkte (ebenfalls in Swagger dokumentiert):
+
+- `GET /ticket-statuses` und `GET /ticket-priorities` — verfügbare Werte laden
+- `POST /tickets` — Ticket anlegen
+- `GET /tickets` und `GET /tickets/{id}` — Tickets abrufen
+- `PATCH /tickets/{id}` — Ticket ändern
+- `DELETE /tickets/{id}` — Ticket vollständig löschen
+
+Nach Schemaänderungen Migration erzeugen und anwenden:
+
+```bash
+bun run db:generate
+bun run db:migrate
+```
+
+## Authentifizierung
+
+- `POST /auth/register` — Account registrieren; liefert direkt ein JWT
+- `POST /auth/login` — mit Username und Passwort anmelden; liefert ein JWT mit 1 Stunde Laufzeit
+- `GET /auth/me` — authentifizierten Account abrufen
+
+Für geschützte Aufrufe das Token als `Authorization: Bearer <token>` senden. `/`, `/health/db`, `/docs`, `/openapi.yaml`, Registrierung und Login bleiben öffentlich.
+
+Die `POST /users`-Route bleibt als geschützte administrative User-Erstellung bestehen; öffentliche Registrierung läuft über `/auth/register`.
 
 ## Typprüfung
 

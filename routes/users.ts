@@ -1,5 +1,6 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { and, eq } from "drizzle-orm";
+import { authMiddleware, type AuthEnv } from "../auth";
 import { db } from "../db";
 import { users } from "../db/schema";
 
@@ -32,7 +33,9 @@ function reportDatabaseError(operation: string, error: unknown): void {
   console.error(`User ${operation} failed:`, error);
 }
 
-export const usersRoutes = new OpenAPIHono();
+export const usersRoutes = new OpenAPIHono<AuthEnv>();
+usersRoutes.use("/users", authMiddleware);
+usersRoutes.use("/users/*", authMiddleware);
 
 usersRoutes.openapi(
   createRoute({
@@ -40,6 +43,7 @@ usersRoutes.openapi(
     path: "/users",
     summary: "Create a user",
     tags: ["Users"],
+    security: [{ BearerAuth: [] }],
     request: {
       body: {
         content: {
@@ -97,6 +101,7 @@ usersRoutes.openapi(
     path: "/users",
     summary: "List users",
     tags: ["Users"],
+    security: [{ BearerAuth: [] }],
     responses: {
       200: {
         description: "Users returned",
@@ -134,6 +139,7 @@ usersRoutes.openapi(
     path: "/users/{id}",
     summary: "Get a user",
     tags: ["Users"],
+    security: [{ BearerAuth: [] }],
     request: { params: userIdParams },
     responses: {
       200: {
@@ -181,6 +187,7 @@ usersRoutes.openapi(
     path: "/users/{id}",
     summary: "Update a user",
     tags: ["Users"],
+    security: [{ BearerAuth: [] }],
     request: {
       params: userIdParams,
       body: {
@@ -257,6 +264,7 @@ usersRoutes.openapi(
     path: "/users/{id}",
     summary: "Delete a user",
     tags: ["Users"],
+    security: [{ BearerAuth: [] }],
     request: { params: userIdParams },
     responses: {
       204: { description: "User deleted" },
