@@ -5,6 +5,7 @@ import { cors } from "hono/cors";
 import { stringify } from "yaml";
 import { db } from "./db";
 import { authRoutes } from "./routes/auth";
+import { pagesRoutes } from "./routes/pages";
 import { projectsRoutes } from "./routes/projects";
 import { ticketsRoutes } from "./routes/tickets";
 import { usersRoutes } from "./routes/users";
@@ -104,6 +105,7 @@ app.openapi(
 
 app.route("/", usersRoutes);
 app.route("/", authRoutes);
+app.route("/", pagesRoutes);
 app.route("/", projectsRoutes);
 app.route("/", ticketsRoutes);
 
@@ -118,6 +120,7 @@ const openApiConfig = {
     { name: "Health", description: "Backend and database health checks." },
     { name: "Auth", description: "Registration, login, and JWT account endpoints." },
     { name: "Users", description: "User management endpoints." },
+    { name: "Pages", description: "Project page and document management endpoints." },
     { name: "Projects", description: "Project management endpoints." },
     { name: "Tickets", description: "Ticket management endpoints." },
     { name: "Ticket Statuses", description: "Available ticket status values." },

@@ -1,11 +1,14 @@
 import {
   boolean,
+  integer,
   pgTable,
   pgEnum,
   text,
+  timestamp,
   unique,
   uuid,
 } from "drizzle-orm/pg-core";
+import type { AnyPgColumn } from "drizzle-orm/pg-core";
 
 export const TICKET_STATUSES = ["todo", "in-progress", "done"] as const;
 export type TicketStatus = (typeof TICKET_STATUSES)[number];
@@ -41,6 +44,29 @@ export const projects = pgTable("projects", {
   userId: uuid("user_id").references(() => users.id),
   name: text("name").notNull(),
   color: projectColorEnum("color").notNull(),
+});
+
+export const pages = pgTable("pages", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  projectId: uuid("project_id")
+    .notNull()
+    .references(() => projects.id),
+  title: text("title").notNull().default("Unbenannte Seite"),
+  content: text("content"),
+  icon: text("icon"),
+  parentId: uuid("parent_id").references((): AnyPgColumn => pages.id),
+  order: integer("order").notNull().default(0),
+  createdById: uuid("created_by_id")
+    .notNull()
+    .references(() => users.id),
+  updatedById: uuid("updated_by_id").references(() => users.id),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date()),
 });
 
 export const tickets = pgTable("tickets", {

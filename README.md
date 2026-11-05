@@ -68,11 +68,21 @@ Die Projekt-Endpunkte sind in Swagger unter `/docs` beschrieben:
 - `POST /projects` — Projekt anlegen (`name`, `color`)
 - `GET /projects` und `GET /projects/{id}` — Projekte abrufen
 - `PATCH /projects/{id}` — Projekt ändern
-- `DELETE /projects/{id}` — Projekt löschen; solange Tickets darauf verweisen, kommt `409 Conflict`
+- `DELETE /projects/{id}` — Projekt löschen; solange Tickets oder Pages darauf verweisen, kommt `409 Conflict`
 
 Projekt-IDs werden als UUID erzeugt und als String zurückgegeben. Farben sind auf `violet`, `orange` und `cyan` beschränkt. `tickets.projectId` ist ein Fremdschlüssel auf `projects.id`, daher muss ein Projekt existieren, bevor Tickets dafür erstellt werden können.
 
 Die Ticket-Tabelle und ihre Status-/Prioritätswerte werden ebenfalls über Drizzle verwaltet. Ticket-Status und -Priorität werden als Referenzen auf Lookup-Tabellen gespeichert. `assignee` bleibt vorerst ein einfacher String, da es noch keine Zuordnungstabelle gibt.
+
+Pages sind authentifizierte Projekt-Dokumente mit Markdown-/Textinhalt und optionaler Elternseite. Endpunkte:
+
+- `POST /pages` — Seite zu einem eigenen Projekt anlegen
+- `GET /pages?projectId=<uuid>` — eigene Seiten optional nach Projekt filtern
+- `GET /pages/{id}` — Seite abrufen
+- `PATCH /pages/{id}` — Titel, Inhalt, Icon, Elternseite oder Sortierung ändern
+- `DELETE /pages/{id}` — Seite löschen; Seiten mit Unterseiten müssen zuerst geleert werden
+
+Seiten-IDs werden als UUID erzeugt. Eine Elternseite muss zum selben Projekt gehören; Zyklen in der Seitenhierarchie werden abgewiesen. Ersteller und letzter Bearbeiter werden aus dem JWT gesetzt. `created_at` und `updated_at` werden automatisch verwaltet.
 
 Ticket-Endpunkte (ebenfalls in Swagger dokumentiert):
 

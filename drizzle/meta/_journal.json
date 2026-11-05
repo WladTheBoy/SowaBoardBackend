@@ -43,6 +43,13 @@
       "when": 1793798248995,
       "tag": "0005_deep_frightful_four",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1793879978533,
+      "tag": "0006_elite_whizzer",
+      "breakpoints": true
     }
   ]
 }

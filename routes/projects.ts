@@ -238,7 +238,7 @@ projectsRoutes.openapi(
         content: { "application/json": { schema: errorSchema } },
       },
       409: {
-        description: "Project still has tickets",
+        description: "Project still has tickets or pages",
         content: { "application/json": { schema: errorSchema } },
       },
       500: {
@@ -265,7 +265,7 @@ projectsRoutes.openapi(
       return c.body(null, 204);
     } catch (error) {
       if (isReferencedProject(error)) {
-        return c.json({ error: "Project still has tickets" }, 409);
+        return c.json({ error: "Project still has tickets or pages" }, 409);
       }
 
       reportDatabaseError("deletion", error);
