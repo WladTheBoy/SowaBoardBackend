@@ -2,11 +2,11 @@ import { and, eq } from "drizzle-orm";
 import { createMiddleware } from "hono/factory";
 import { jwt, sign, type JwtVariables } from "hono/jwt";
 import { db } from "./db";
-import { users } from "./db/schema";
+import { users, type UserRole } from "./db/schema";
 
 export type AuthEnv = {
   Variables: JwtVariables & {
-    authenticatedUser: { id: string; username: string };
+    authenticatedUser: { id: string; username: string; role: UserRole };
   };
 };
 
@@ -60,7 +60,7 @@ export const authMiddleware = createMiddleware<AuthEnv>(async (c, next) => {
 
   try {
     const [user] = await db
-      .select({ id: users.id, username: users.username })
+      .select({ id: users.id, username: users.username, role: users.role })
       .from(users)
       .where(and(eq(users.id, subject), eq(users.isDeleted, false)))
       .limit(1);

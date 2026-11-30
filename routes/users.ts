@@ -2,11 +2,15 @@ import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { and, eq } from "drizzle-orm";
 import { authMiddleware, type AuthEnv } from "../auth";
 import { db } from "../db";
-import { users } from "../db/schema";
+import { isUsernameConflict } from "../db/errors";
+import { USER_ROLES, users, type UserRole } from "../db/schema";
+
+const roleSchema = z.enum(USER_ROLES);
 
 const userSchema = z.object({
   id: z.uuid(),
   username: z.string(),
+  role: roleSchema,
   isDeleted: z.boolean(),
 });
 
@@ -18,15 +22,17 @@ const usernameSchema = z.string().trim().min(3).max(50);
 const passwordSchema = z.string().min(8).max(128);
 const userIdParams = z.object({ id: z.uuid() });
 
-function isUsernameConflict(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    error.code === "23505" &&
-    "constraint" in error &&
-    error.constraint === "users_username_unique"
-  );
+const userFields = {
+  id: users.id,
+  username: users.username,
+  role: users.role,
+  isDeleted: users.isDeleted,
+};
+
+type AuthenticatedUser = AuthEnv["Variables"]["authenticatedUser"];
+
+function canManageUser(actor: AuthenticatedUser, targetId: string): boolean {
+  return actor.id === targetId || actor.role === "admin";
 }
 
 function reportDatabaseError(operation: string, error: unknown): void {
@@ -42,6 +48,7 @@ usersRoutes.openapi(
     method: "post",
     path: "/users",
     summary: "Create a user",
+    description: "Admin only. Public sign-up uses POST /auth/register.",
     tags: ["Users"],
     security: [{ BearerAuth: [] }],
     request: {
@@ -51,6 +58,7 @@ usersRoutes.openapi(
             schema: z.object({
               username: usernameSchema,
               password: passwordSchema,
+              role: roleSchema.default("user"),
             }),
           },
         },
@@ -60,6 +68,10 @@ usersRoutes.openapi(
       201: {
         description: "User created",
         content: { "application/json": { schema: userSchema } },
+      },
+      403: {
+        description: "Only admins can create users",
+        content: { "application/json": { schema: errorSchema } },
       },
       409: {
         description: "Username already exists",
@@ -72,16 +84,16 @@ usersRoutes.openapi(
     },
   }),
   async (c) => {
-    const { username, password } = c.req.valid("json");
+    const { username, password, role } = c.req.valid("json");
+    if (c.get("authenticatedUser").role !== "admin") {
+      return c.json({ error: "Forbidden" }, 403);
+    }
+
     try {
       const [user] = await db
         .insert(users)
-        .values({ username, password: await Bun.password.hash(password) })
-        .returning({
-          id: users.id,
-          username: users.username,
-          isDeleted: users.isDeleted,
-        });
+        .values({ username, password: await Bun.password.hash(password), role })
+        .returning(userFields);
 
       return c.json(user!, 201);
     } catch (error) {
@@ -118,11 +130,7 @@ usersRoutes.openapi(
   async (c) => {
     try {
       const result = await db
-        .select({
-          id: users.id,
-          username: users.username,
-          isDeleted: users.isDeleted,
-        })
+        .select(userFields)
         .from(users)
         .where(eq(users.isDeleted, false));
       return c.json(result, 200);
@@ -160,11 +168,7 @@ usersRoutes.openapi(
     const { id } = c.req.valid("param");
     try {
       const [user] = await db
-        .select({
-          id: users.id,
-          username: users.username,
-          isDeleted: users.isDeleted,
-        })
+        .select(userFields)
         .from(users)
         .where(and(eq(users.id, id), eq(users.isDeleted, false)))
         .limit(1);
@@ -186,6 +190,8 @@ usersRoutes.openapi(
     method: "patch",
     path: "/users/{id}",
     summary: "Update a user",
+    description:
+      "Users can update their own account. Admins can update any account and set roles, but not their own role.",
     tags: ["Users"],
     security: [{ BearerAuth: [] }],
     request: {
@@ -197,8 +203,14 @@ usersRoutes.openapi(
               .object({
                 username: usernameSchema.optional(),
                 password: passwordSchema.optional(),
+                role: roleSchema.optional(),
               })
-              .refine((body) => body.username !== undefined || body.password !== undefined),
+              .refine(
+                (body) =>
+                  body.username !== undefined ||
+                  body.password !== undefined ||
+                  body.role !== undefined,
+              ),
           },
         },
       },
@@ -208,12 +220,16 @@ usersRoutes.openapi(
         description: "User updated",
         content: { "application/json": { schema: userSchema } },
       },
+      403: {
+        description: "Not allowed to update this account or to change roles",
+        content: { "application/json": { schema: errorSchema } },
+      },
       404: {
         description: "User not found",
         content: { "application/json": { schema: errorSchema } },
       },
       409: {
-        description: "Username already exists",
+        description: "Username already exists, or an admin tried to change their own role",
         content: { "application/json": { schema: errorSchema } },
       },
       500: {
@@ -225,22 +241,31 @@ usersRoutes.openapi(
   async (c) => {
     const { id } = c.req.valid("param");
     const body = c.req.valid("json");
+    const actor = c.get("authenticatedUser");
+    if (!canManageUser(actor, id)) {
+      return c.json({ error: "Forbidden" }, 403);
+    }
+    if (body.role !== undefined && actor.role !== "admin") {
+      return c.json({ error: "Forbidden" }, 403);
+    }
+    // Admins cannot demote themselves, so at least one admin always remains.
+    if (body.role !== undefined && actor.id === id && body.role !== actor.role) {
+      return c.json({ error: "Admins cannot change their own role" }, 409);
+    }
+
     try {
-      const changes: { username?: string; password?: string } = {};
+      const changes: { username?: string; password?: string; role?: UserRole } = {};
       if (body.username !== undefined) changes.username = body.username;
       if (body.password !== undefined) {
         changes.password = await Bun.password.hash(body.password);
       }
+      if (body.role !== undefined) changes.role = body.role;
 
       const [user] = await db
         .update(users)
         .set(changes)
         .where(and(eq(users.id, id), eq(users.isDeleted, false)))
-        .returning({
-          id: users.id,
-          username: users.username,
-          isDeleted: users.isDeleted,
-        });
+        .returning(userFields);
 
       if (!user) {
         return c.json({ error: "User not found" }, 404);
@@ -263,13 +288,23 @@ usersRoutes.openapi(
     method: "delete",
     path: "/users/{id}",
     summary: "Delete a user",
+    description:
+      "Users can delete their own account. Admins can delete any account except their own.",
     tags: ["Users"],
     security: [{ BearerAuth: [] }],
     request: { params: userIdParams },
     responses: {
       204: { description: "User deleted" },
+      403: {
+        description: "Not allowed to delete this account",
+        content: { "application/json": { schema: errorSchema } },
+      },
       404: {
         description: "User not found",
+        content: { "application/json": { schema: errorSchema } },
+      },
+      409: {
+        description: "Admins cannot delete their own account",
         content: { "application/json": { schema: errorSchema } },
       },
       500: {
@@ -280,6 +315,15 @@ usersRoutes.openapi(
   }),
   async (c) => {
     const { id } = c.req.valid("param");
+    const actor = c.get("authenticatedUser");
+    if (!canManageUser(actor, id)) {
+      return c.json({ error: "Forbidden" }, 403);
+    }
+    // Same invariant as in PATCH: an admin can only be removed by another admin.
+    if (actor.role === "admin" && actor.id === id) {
+      return c.json({ error: "Admins cannot delete their own account" }, 409);
+    }
+
     try {
       const [user] = await db
         .update(users)

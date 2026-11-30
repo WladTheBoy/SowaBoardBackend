@@ -20,6 +20,10 @@ export const PROJECT_COLORS = ["violet", "orange", "cyan"] as const;
 export type ProjectColor = (typeof PROJECT_COLORS)[number];
 export const projectColorEnum = pgEnum("project_color", PROJECT_COLORS);
 
+export const USER_ROLES = ["admin", "user"] as const;
+export type UserRole = (typeof USER_ROLES)[number];
+export const userRoleEnum = pgEnum("user_role", USER_ROLES);
+
 export const ticketStatuses = pgTable("ticket_statuses", {
   value: text("value").$type<TicketStatus>().primaryKey(),
 });
@@ -35,6 +39,7 @@ export const users = pgTable(
     username: text("username").notNull(),
     password: text("password").notNull(),
     isDeleted: boolean("is_deleted").notNull().default(false),
+    role: userRoleEnum("role").notNull().default("user"),
   },
   (table) => [unique("users_username_unique").on(table.username)],
 );

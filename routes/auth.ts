@@ -7,34 +7,23 @@ import {
   type AuthEnv,
 } from "../auth";
 import { db } from "../db";
-import { users } from "../db/schema";
+import { isUsernameConflict } from "../db/errors";
+import { USER_ROLES, users } from "../db/schema";
 
 const usernameSchema = z.string().trim().min(3).max(50);
 const passwordSchema = z.string().min(8).max(128);
 const errorSchema = z.object({ error: z.string() });
-const userSchema = z.object({ id: z.uuid(), username: z.string() });
+const userSchema = z.object({
+  id: z.uuid(),
+  username: z.string(),
+  role: z.enum(USER_ROLES),
+});
 const authResponseSchema = z.object({
   accessToken: z.string(),
   tokenType: z.literal("Bearer"),
   expiresIn: z.number(),
   user: userSchema,
 });
-
-function isUsernameConflict(error: unknown): boolean {
-  let current = error;
-  while (typeof current === "object" && current !== null) {
-    if (
-      "code" in current &&
-      current.code === "23505" &&
-      "constraint" in current &&
-      current.constraint === "users_username_unique"
-    ) {
-      return true;
-    }
-    current = "cause" in current ? current.cause : null;
-  }
-  return false;
-}
 
 function reportDatabaseError(operation: string, error: unknown): void {
   console.error(`Authentication ${operation} failed:`, error);
@@ -78,7 +67,7 @@ authRoutes.openapi(
       const [user] = await db
         .insert(users)
         .values({ username, password: await Bun.password.hash(password) })
-        .returning({ id: users.id, username: users.username });
+        .returning({ id: users.id, username: users.username, role: users.role });
 
       const accessToken = await createAccessToken(user!);
       return c.json(
@@ -135,7 +124,12 @@ authRoutes.openapi(
     const { username, password } = c.req.valid("json");
     try {
       const [user] = await db
-        .select({ id: users.id, username: users.username, password: users.password })
+        .select({
+          id: users.id,
+          username: users.username,
+          role: users.role,
+          password: users.password,
+        })
         .from(users)
         .where(and(eq(users.username, username), eq(users.isDeleted, false)))
         .limit(1);
@@ -150,7 +144,7 @@ authRoutes.openapi(
           accessToken,
           tokenType: "Bearer" as const,
           expiresIn: accessTokenLifetimeSeconds,
-          user: { id: user.id, username: user.username },
+          user: { id: user.id, username: user.username, role: user.role },
         },
         200,
       );

@@ -1,6 +1,6 @@
 # Projektstruktur
 
-_Zuletzt aktualisiert: 2026-11-30 – Ersterfassung_
+_Zuletzt aktualisiert: 2026-11-30 – Globale Admin-Rolle_
 
 ## Überblick
 
@@ -14,14 +14,15 @@ SowaBoardBackend/
 ├── auth.ts               # JWT-Secret-Prüfung, Token-Erzeugung, authMiddleware, AuthEnv-Typ
 ├── db.ts                 # postgres-Client + Drizzle-Instanz (db)
 ├── db/
-│   └── schema.ts         # Drizzle-Tabellen, Enums, Konstanten (Status, Prioritäten, Farben)
+│   ├── schema.ts         # Drizzle-Tabellen, Enums, Konstanten (Status, Prioritäten, Farben, Rollen)
+│   └── errors.ts         # Erkennung von Postgres-Fehlern (isUsernameConflict)
 ├── routes/
 │   ├── auth.ts           # /auth/register, /auth/login, /auth/me
 │   ├── users.ts          # /users CRUD (geschützt)
 │   ├── projects.ts       # /projects CRUD (geschützt, eigentümerbezogen)
 │   ├── tickets.ts        # /tickets CRUD, /ticket-statuses, /ticket-priorities (geschützt)
 │   └── pages.ts          # /pages CRUD (geschützt, Seitenhierarchie)
-├── drizzle/              # Generierte SQL-Migrationen 0000–0006 + meta/ (Snapshots, Journal)
+├── drizzle/              # Generierte SQL-Migrationen 0000–0007 + meta/ (Snapshots, Journal)
 ├── drizzle.config.ts     # drizzle-kit-Konfiguration (Schema, Ausgabeordner, DATABASE_URL)
 ├── docs/                 # Projektdokumentation für Claude und Entwickler
 ├── .env.example          # Vorlage für Umgebungsvariablen
@@ -52,7 +53,7 @@ Nicht Teil dieses Repositorys. Das Frontend liegt in `../SowaBoard` (Electron, R
 
 - HS256-JWT, Issuer `sowaboard-backend`, Laufzeit 1 Stunde (`accessTokenLifetimeSeconds`). Es gibt kein Refresh-Token.
 - Ohne `JWT_SECRET` mit mindestens 32 Byte startet der Server nicht.
-- `authMiddleware` prüft das Token und ob `sub` eine UUID ist. Danach lädt sie den User aus der DB, gelöschte User werden abgewiesen. Ergebnis: `c.get("authenticatedUser")` mit `{ id, username }`.
+- `authMiddleware` prüft das Token und ob `sub` eine UUID ist. Danach lädt sie den User aus der DB, gelöschte User werden abgewiesen. Ergebnis: `c.get("authenticatedUser")` mit `{ id, username, role }`. Die Rolle steht nicht im JWT, sie wird bei jeder Anfrage aus der DB gelesen. Rollenänderungen wirken dadurch sofort, ohne neues Token.
 - Fehler: 401 bei ungültigem Token oder unbekanntem User, 503 wenn die DB-Abfrage scheitert.
 - Die Middleware wird pro Router über `router.use("/pfad", authMiddleware)` und `router.use("/pfad/*", authMiddleware)` eingebunden.
 
@@ -62,7 +63,7 @@ PostgreSQL über `postgres` (postgres.js) und `drizzle-orm/postgres-js`. Das Sch
 
 | Tabelle             | Zweck / wichtige Spalten                                                                                     | Beziehungen                                         |
 | ------------------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------- |
-| `users`             | `id` (uuid), `username` (unique `users_username_unique`), `password` (Bun-Hash), `is_deleted` (Soft-Delete)   | –                                                   |
+| `users`             | `id` (uuid), `username` (unique `users_username_unique`), `password` (Bun-Hash), `is_deleted` (Soft-Delete), `role` (pg-Enum `user_role`: `admin`/`user`, Standard `user`) | –                                                   |
 | `projects`          | `id` (uuid), `user_id` (Eigentümer, nullable), `name`, `color` (pg-Enum `project_color`)                     | `user_id` -> `users.id`                             |
 | `tickets`           | `id`, `project_id`, `title`, `description`, `priority`, `assignee` (freier Text), `status`, `label`          | `project_id` -> `projects.id`, `priority`/`status` -> Lookup-Tabellen |
 | `ticket_statuses`   | `value` (PK): `todo`, `in-progress`, `done` (in Migration 0002 eingetragen)                                    | –                                                   |
@@ -82,12 +83,19 @@ Migrationen:
 | `0004_petite_logan.sql`       | Enum `project_color`                                          |
 | `0005_deep_frightful_four.sql`| `projects.user_id` (Eigentümer)                               |
 | `0006_elite_whizzer.sql`      | Tabelle `pages`                                               |
+| `0007_robust_wallow.sql`      | Enum `user_role`, `users.role` (Standard `user`)              |
 
 ### Zugriffsmodell
 
 - **Projekte:** gehören dem User, der sie anlegt (`projects.user_id`). Abfragen, Ändern und Löschen sind auf den Eigentümer beschränkt. Altprojekte mit `user_id = NULL` sind für niemanden sichtbar.
 - **Tickets und Pages:** erben die Rechte ihres Projekts. Geprüft wird per `innerJoin` oder per `exists`-Subquery auf `projects.user_id` (`ticketOwnedByUser`, `pageOwnedByUser`). Wer ein Projekt angibt, das nicht ihm gehört, bekommt 404.
-- **Users:** Die `/users`-Routen prüfen nur, ob ein gültiges JWT vorliegt. Es gibt weder eine Eigentümer- noch eine Rollenprüfung (siehe Bekannte Probleme).
+- **Users:** Es gibt eine globale Rolle (`users.role`), `admin` oder `user`. Sie betrifft nur die User-Verwaltung, Admins sehen keine fremden Projekte, Tickets oder Pages.
+  - Lesen (`GET /users`, `GET /users/{id}`) ist für alle angemeldeten User erlaubt. Das Frontend nutzt die Liste für die Auswahl der Assignees.
+  - `POST /users` ist nur für Admins erlaubt. Die öffentliche Registrierung (`/auth/register`) legt immer `user` an.
+  - `PATCH` und `DELETE /users/{id}`: für den eigenen Account oder als Admin (`canManageUser` in `routes/users.ts`), sonst 403. Das Feld `role` dürfen nur Admins setzen.
+  - Ein Admin kann weder seine eigene Rolle ändern noch seinen eigenen Account löschen (409). Admins werden nur von anderen Admins herabgestuft oder gelöscht, so bleibt immer mindestens ein Admin übrig.
+  - Alle Berechtigungsprüfungen laufen vor der DB-Abfrage.
+  - Den ersten Admin legt man per SQL an (siehe README).
 
 ## Scripts (package.json)
 
@@ -115,6 +123,7 @@ Vorlage: `.env.example`. `.env` steht in `.gitignore`.
 
 - **Aufbau einer Route:** `router.openapi(createRoute({ method, path, summary, tags, security, request, responses }), handler)`. Jede mögliche Antwort, auch 404, 409 und 500, wird in `responses` mit Schema dokumentiert. Geschützte Routen setzen `security: [{ BearerAuth: [] }]`.
 - **Handler:** holen Eingaben über `c.req.valid("json" | "param" | "query")`. Die DB-Logik steht in `try/catch`. Im `catch` werden bekannte Postgres-Fehlercodes ausgewertet (`23505` unique, `23503` FK), sonst gibt es `reportDatabaseError(operation, error)` und 500 mit `{ error: string }`.
+- **Postgres-Fehler erkennen:** Drizzle verpackt Treiberfehler in `DrizzleQueryError`. Der eigentliche `PostgresError` steckt in der `cause`-Kette, die deshalb durchlaufen werden muss. postgres.js nennt das Feld für den Constraint `constraint_name`, nicht `constraint`. Gemeinsame Prüfungen gehören nach `db/errors.ts` (bisher `isUsernameConflict`).
 - **Fehlerformat:** immer `{ error: "<englische Meldung>" }`. Jede Routendatei hat ihr eigenes `errorSchema`.
 - **Felder auswählen:** pro Ressource ein `xxxFields`-Objekt (z. B. `pageFields`) für `select` und `returning`. Passwörter werden nie zurückgegeben.
 - **IDs:** UUIDs, Pfadparameter werden mit `z.uuid()` validiert.
@@ -126,7 +135,8 @@ Vorlage: `.env.example`. `.env` steht in `.gitignore`.
 
 ## Bekannte Probleme
 
-- **Fehlende Berechtigungsprüfung bei `/users`:** Jeder angemeldete User kann über `PATCH /users/{id}` und `DELETE /users/{id}` jeden anderen User ändern oder löschen (`routes/users.ts`).
-- **Username-Konflikt in `routes/users.ts`:** `isUsernameConflict` prüft nicht die `cause`-Kette (anders als `routes/auth.ts`). Wenn Drizzle den Postgres-Fehler verpackt, kommt bei doppeltem Username wahrscheinlich 500 statt 409.
+- **Format der Validierungsfehler:** Zod-Fehler (400) kommen im Standardformat von `@hono/zod-openapi` (`{ success: false, error: <ZodError> }`) statt als `{ error: string }`. Außerdem ist 400 in Swagger nicht dokumentiert. Es gibt keinen `defaultHook`.
+- **Sensible Daten im Fehler-Log:** `reportDatabaseError` schreibt den ganzen `DrizzleQueryError` ins Log, inklusive der Query-Parameter. Bei fehlgeschlagenen Inserts oder Updates landen so Passwort-Hashes und Seiteninhalte in der Konsole.
+- **`projects.isReferencedProject`:** liegt noch lokal in `routes/projects.ts` statt in `db/errors.ts`. Die Funktion funktioniert, weil sie nur `code` prüft.
 - Mehrfach vorhandene Hilfsfunktionen und Schemas (`errorSchema`, `reportDatabaseError`, Username-/Passwort-Schemas) in den einzelnen Routendateien.
 - Die Prüfung auf Unterseiten und das Löschen einer Page laufen nicht in einer Transaktion.

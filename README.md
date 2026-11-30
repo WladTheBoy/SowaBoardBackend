@@ -53,11 +53,11 @@ bun run db:generate
 
 Die User-Endpunkte sind in Swagger unter `/docs` beschrieben:
 
-- `POST /users` — User anlegen (`username`, `password`)
+- `POST /users` — User anlegen (`username`, `password`, optional `role`), nur für Admins
 - `GET /users` — User auflisten
 - `GET /users/{id}` — User abrufen
-- `PATCH /users/{id}` — Username und/oder Passwort ändern
-- `DELETE /users/{id}` — User löschen
+- `PATCH /users/{id}` — Username, Passwort und/oder Rolle ändern (eigener Account oder Admin, Rolle nur durch Admins)
+- `DELETE /users/{id}` — User löschen (eigener Account oder Admin)
 
 Passwörter müssen mindestens 8 Zeichen lang sein und werden mit Bun gehasht in der Datenbank gespeichert. API-Antworten enthalten nie Passwort oder Hash. Usernamen müssen zwischen 3 und 50 Zeichen lang sein und eindeutig sein. `DELETE /users/{id}` setzt `is_deleted` auf `true`, statt den Datensatz physisch zu entfernen. Gelöschte User werden in Listen und bei Einzelabrufen nicht mehr angezeigt; neue User starten mit `is_deleted = false`.
 
@@ -119,7 +119,19 @@ WHERE user_id IS NULL;
 
 Für geschützte Aufrufe das Token als `Authorization: Bearer <token>` senden. `/`, `/health/db`, `/docs`, `/openapi.yaml`, Registrierung und Login bleiben öffentlich.
 
-Die `POST /users`-Route bleibt als geschützte administrative User-Erstellung bestehen; öffentliche Registrierung läuft über `/auth/register`.
+## Rollen und erster Admin
+
+Jeder User hat die Rolle `admin` oder `user`. Über `/auth/register` registrierte Accounts sind immer `user`. Admins dürfen über `POST /users` Accounts anlegen, fremde Accounts ändern und löschen und Rollen vergeben. Normale User können nur ihren eigenen Account ändern und löschen. Ein Admin kann seine eigene Rolle nicht ändern und seinen eigenen Account nicht löschen. Das geht nur durch einen anderen Admin, so bleibt immer mindestens ein Admin übrig. Die Rolle betrifft nur die User-Verwaltung. Projekte, Tickets und Pages sieht weiterhin nur der Projekteigentümer.
+
+Nach der Migration gibt es noch keinen Admin. Den ersten Admin direkt in der Datenbank festlegen:
+
+```sql
+UPDATE users
+SET role = 'admin'
+WHERE username = '<USERNAME>';
+```
+
+Die Rolle wird bei jeder Anfrage aus der Datenbank gelesen. Die Änderung wirkt deshalb sofort, ohne neues Login.
 
 ## Typprüfung
 
