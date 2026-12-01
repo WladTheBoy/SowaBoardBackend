@@ -2,6 +2,25 @@
 
 Chronologisches Protokoll aller Änderungen durch Claude. Neue Einträge kommen oben dazu.
 
+## 2026-12-01 – E-Mail-Adresse für User
+
+**Typ:** feat
+**Zusammenfassung:** `users` hat jetzt die Spalte `email`. Bei `/auth/register` und `POST /users` ist sie Pflicht, per `PATCH /users/{id}` ist sie änderbar. Sie ist eindeutig ohne Rücksicht auf Groß-/Kleinschreibung und wird kleingeschrieben gespeichert. Fremde E-Mails sieht nur ein Admin.
+**Geänderte Dateien:**
+- `db/schema.ts` – Spalte `users.email` (nullable), Unique-Index `users_email_unique` auf `lower(email)`
+- `drizzle/0009_colossal_miracleman.sql`, `drizzle/meta/0009_snapshot.json`, `drizzle/meta/_journal.json` – Migration
+- `db/errors.ts` – `isEmailConflict`
+- `auth.ts` – `authenticatedUser` enthält `email`
+- `routes/auth.ts` – `emailSchema`, Register verlangt `email`, 409 `Email already exists`, `email` in allen User-Antworten
+- `routes/users.ts` – `email` in `POST` (Pflicht) und `PATCH` (optional), 409 bei Konflikt, `hideForeignEmail` für `GET /users` und `GET /users/{id}`
+- `tests/helpers.ts` – Test-User mit E-Mail, `tests/auth.test.ts` – neu (7 Tests)
+- `docs/PROJECT_STRUCTURE.md`, `docs/API.md` – aktualisiert
+  **Hinweise:**
+  - **Breaking Change:** `/auth/register` ohne `email` ergibt 400. Das Registrierungsformular im Frontend braucht ein E-Mail-Feld. Im Frontend `openapi/openapi.yaml` aktualisieren und `bun run api:generate` ausführen.
+  - Die Migration 0009 ist auf die Entwicklungs-DB angewendet. Andere Umgebungen brauchen `bun run db:migrate`.
+  - Bestehende Accounts haben `email = NULL`, bis sie per `PATCH` eine E-Mail setzen. Eine einmal gesetzte E-Mail lässt sich nicht wieder entfernen.
+  - Offen: Login per E-Mail und eine Bestätigung per Mail sind nicht umgesetzt.
+
 ## 2026-12-01 – Freundschaften und 1:1-Chats
 
 **Typ:** feat

@@ -1,6 +1,6 @@
 # API-Übersicht
 
-_Zuletzt aktualisiert: 2026-12-01 – Freundschaften und 1:1-Chats_
+_Zuletzt aktualisiert: 2026-12-01 – E-Mail-Adresse für User_
 
 Kurzüberblick über alle Endpunkte. Die verbindliche Detaildokumentation ist Swagger unter `GET /docs`, die Spezifikation liegt unter `GET /openapi.yaml`. Schema-Namen beziehen sich auf die Zod-Konstanten in der jeweiligen Routendatei.
 
@@ -34,11 +34,15 @@ Kurzüberblick über alle Endpunkte. Die verbindliche Detaildokumentation ist Sw
 
 | Methode | Pfad             | Zweck                                  | Request                                  | Response             | JWT  | Statuscodes   |
 | ------- | ---------------- | -------------------------------------- | ---------------------------------------- | -------------------- | ---- | ------------- |
-| POST    | `/auth/register` | Account anlegen, Token direkt erhalten | `{ username, password }` (`usernameSchema`, `passwordSchema`) | `authResponseSchema` | nein | 201, 409      |
+| POST    | `/auth/register` | Account anlegen, Token direkt erhalten | `{ username, email, password }` (`usernameSchema`, `emailSchema`, `passwordSchema`) | `authResponseSchema` | nein | 201, 409      |
 | POST    | `/auth/login`    | Anmelden                               | `{ username, password }`                 | `authResponseSchema` | nein | 200, 401      |
-| GET     | `/auth/me`       | Eigenen Account abrufen                | –                                        | `userSchema` (`id`, `username`, `role`) | ja   | 200, 401, 503 |
+| GET     | `/auth/me`       | Eigenen Account abrufen                | –                                        | `userSchema` (`id`, `username`, `email`, `role`) | ja   | 200, 401, 503 |
 
-`authResponseSchema`: `{ accessToken, tokenType: "Bearer", expiresIn, user: { id, username, role } }`. Das Token ist 3600 Sekunden gültig. `role` ist `admin` oder `user`, die Registrierung legt immer `user` an.
+`authResponseSchema`: `{ accessToken, tokenType: "Bearer", expiresIn, user: { id, username, email, role } }`. Das Token ist 3600 Sekunden gültig. `role` ist `admin` oder `user`, die Registrierung legt immer `user` an.
+
+- **E-Mail:** Pflichtfeld bei der Registrierung. Sie wird getrimmt und kleingeschrieben gespeichert, max. 254 Zeichen. Eine ungültige Adresse ergibt 400. Ist die Adresse vergeben, kommt `409 Email already exists`, auch bei anderer Groß-/Kleinschreibung.
+- `email` ist `null` bei Accounts, die vor der Einführung der E-Mail angelegt wurden.
+- Der Login läuft weiter nur über den Username.
 
 ## Users (`routes/users.ts`)
 
@@ -46,20 +50,22 @@ User-Verwaltung mit globaler Rolle (`admin` / `user`). Gelöschte User (`isDelet
 
 | Methode | Pfad          | Zweck                                | Wer darf                  | Request                                              | Response       | Statuscodes        |
 | ------- | ------------- | ------------------------------------ | ------------------------- | ---------------------------------------------------- | -------------- | ------------------ |
-| POST    | `/users`      | User anlegen                         | nur Admin                 | `{ username, password, role? }`, `role` Standard `user` | `userSchema` | 201, 403, 409      |
+| POST    | `/users`      | User anlegen                         | nur Admin                 | `{ username, email, password, role? }`, `role` Standard `user` | `userSchema` | 201, 403, 409      |
 | GET     | `/users`      | Aktive User auflisten                | alle angemeldeten         | –                                                    | `userSchema[]` | 200                |
 | GET     | `/users/{id}` | User abrufen                         | alle angemeldeten         | `userIdParams`                                       | `userSchema`   | 200, 404           |
-| PATCH   | `/users/{id}` | Username, Passwort und/oder Rolle ändern | eigener Account oder Admin, `role` nur Admin | `{ username?, password?, role? }`, mindestens ein Feld | `userSchema` | 200, 403, 404, 409 |
+| PATCH   | `/users/{id}` | Username, E-Mail, Passwort und/oder Rolle ändern | eigener Account oder Admin, `role` nur Admin | `{ username?, email?, password?, role? }`, mindestens ein Feld | `userSchema` | 200, 403, 404, 409 |
 | DELETE  | `/users/{id}` | Account soft-löschen (`is_deleted`)  | eigener Account oder Admin | `userIdParams`                                      | –              | 204, 403, 404, 409 |
 
-`userSchema` (Users): `{ id, username, role, isDeleted }`. Alle Endpunkte erfordern ein JWT.
+`userSchema` (Users): `{ id, username, email, role, isDeleted }`. Alle Endpunkte erfordern ein JWT.
+
+- **Sichtbarkeit der E-Mail:** Die E-Mail steht nur beim eigenen Account oder wenn ein Admin anfragt in der Antwort. Bei fremden Usern ist `email` in `GET /users` und `GET /users/{id}` immer `null`.
 
 - **403 `Forbidden`:**
   - Ein normaler User ruft `POST /users` auf.
   - Ein normaler User ändert oder löscht einen fremden Account.
   - Ein normaler User sendet das Feld `role`, egal mit welchem Wert.
 - **409:**
-  - Der Username ist vergeben. Das gilt auch für `POST /auth/register`.
+  - Der Username ist vergeben (`Username already exists`) oder die E-Mail ist vergeben (`Email already exists`). Das gilt auch für `POST /auth/register`.
   - Ein Admin ändert seine eigene Rolle (`Admins cannot change their own role`). Sendet er seine bisherige Rolle, ist das erlaubt.
   - Ein Admin löscht seinen eigenen Account (`Admins cannot delete their own account`).
 - Nach dem Löschen eines Accounts ist dessen Token ungültig (401).

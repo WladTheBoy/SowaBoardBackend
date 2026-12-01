@@ -3,7 +3,7 @@ import server from "../index";
 import { db } from "../db";
 import { conversationMembers, conversations, friendships, messages, users } from "../db/schema";
 
-export type TestUser = { id: string; username: string; token: string };
+export type TestUser = { id: string; username: string; email: string; token: string };
 
 type RequestOptions = { token?: string; body?: unknown };
 
@@ -46,8 +46,9 @@ export function stringField(value: unknown, key: string): string {
 
 export async function createTestUser(): Promise<TestUser> {
   const username = `test_claude_${crypto.randomUUID().slice(0, 12)}`;
+  const email = `${username}@example.com`;
   const response = await request("POST", "/auth/register", {
-    body: { username, password: crypto.randomUUID() },
+    body: { username, email, password: crypto.randomUUID() },
   });
   if (response.status !== 201) {
     throw new Error(`Registering ${username} failed with ${response.status}`);
@@ -55,6 +56,7 @@ export async function createTestUser(): Promise<TestUser> {
   return {
     id: stringField(field(response.json, "user"), "id"),
     username,
+    email,
     token: stringField(response.json, "accessToken"),
   };
 }

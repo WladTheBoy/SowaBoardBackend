@@ -1,6 +1,6 @@
 # Projektstruktur
 
-_Zuletzt aktualisiert: 2026-12-01 – Freundschaften und 1:1-Chats_
+_Zuletzt aktualisiert: 2026-12-01 – E-Mail-Adresse für User_
 
 ## Überblick
 
@@ -16,7 +16,7 @@ SowaBoardBackend/
 ├── db.ts                 # postgres-Client + Drizzle-Instanz (db)
 ├── db/
 │   ├── schema.ts         # Drizzle-Tabellen, Enums, Konstanten (Status, Prioritäten, Farben, Rollen, Freundschafts- und Chat-Typen)
-│   └── errors.ts         # Erkennung von Postgres-Fehlern (isUniqueViolation, isUsernameConflict)
+│   └── errors.ts         # Erkennung von Postgres-Fehlern (isUniqueViolation, isUsernameConflict, isEmailConflict)
 ├── routes/
 │   ├── auth.ts           # /auth/register, /auth/login, /auth/me
 │   ├── users.ts          # /users CRUD (geschützt)
@@ -26,10 +26,11 @@ SowaBoardBackend/
 │   ├── friends.ts        # /friends, /friends/requests (geschützt)
 │   └── conversations.ts  # /conversations, Nachrichten, Lesemarker (geschützt, nur Mitglieder)
 ├── tests/
-│   ├── helpers.ts        # request() über server.fetch, Test-User anlegen, Freundschaft herstellen, Aufräumen
+│   ├── helpers.ts        # request() über server.fetch, Test-User (mit E-Mail) anlegen, Freundschaft herstellen, Aufräumen
+│   ├── auth.test.ts      # Tests für E-Mail bei Registrierung, Eindeutigkeit und Sichtbarkeit
 │   ├── friends.test.ts   # Tests für /friends
 │   └── conversations.test.ts # Tests für /conversations
-├── drizzle/              # Generierte SQL-Migrationen 0000–0008 + meta/ (Snapshots, Journal)
+├── drizzle/              # Generierte SQL-Migrationen 0000–0009 + meta/ (Snapshots, Journal)
 ├── drizzle.config.ts     # drizzle-kit-Konfiguration (Schema, Ausgabeordner, DATABASE_URL)
 ├── docs/                 # Projektdokumentation für Claude und Entwickler (inkl. decisions/ für ADRs)
 ├── .env.example          # Vorlage für Umgebungsvariablen
@@ -64,7 +65,7 @@ Nicht Teil dieses Repositorys. Das Frontend liegt in `../SowaBoard` (Electron, R
 
 - HS256-JWT, Issuer `sowaboard-backend`, Laufzeit 1 Stunde (`accessTokenLifetimeSeconds`). Es gibt kein Refresh-Token.
 - Ohne `JWT_SECRET` mit mindestens 32 Byte startet der Server nicht.
-- `authMiddleware` prüft das Token und ob `sub` eine UUID ist. Danach lädt sie den User aus der DB, gelöschte User werden abgewiesen. Ergebnis: `c.get("authenticatedUser")` mit `{ id, username, role }`. Die Rolle steht nicht im JWT, sie wird bei jeder Anfrage aus der DB gelesen. Rollenänderungen wirken dadurch sofort, ohne neues Token.
+- `authMiddleware` prüft das Token und ob `sub` eine UUID ist. Danach lädt sie den User aus der DB, gelöschte User werden abgewiesen. Ergebnis: `c.get("authenticatedUser")` mit `{ id, username, email, role }`. Die Rolle steht nicht im JWT, sie wird bei jeder Anfrage aus der DB gelesen. Rollenänderungen wirken dadurch sofort, ohne neues Token.
 - Fehler: 401 bei ungültigem Token oder unbekanntem User, 503 wenn die DB-Abfrage scheitert.
 - Die Middleware wird pro Router über `router.use("/pfad", authMiddleware)` und `router.use("/pfad/*", authMiddleware)` eingebunden.
 
@@ -74,7 +75,7 @@ PostgreSQL über `postgres` (postgres.js) und `drizzle-orm/postgres-js`. Das Sch
 
 | Tabelle             | Zweck / wichtige Spalten                                                                                     | Beziehungen                                         |
 | ------------------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------- |
-| `users`             | `id` (uuid), `username` (unique `users_username_unique`), `password` (Bun-Hash), `is_deleted` (Soft-Delete), `role` (pg-Enum `user_role`: `admin`/`user`, Standard `user`) | –                                                   |
+| `users`             | `id` (uuid), `username` (unique `users_username_unique`), `email` (nullable, kleingeschrieben, Unique-Index `users_email_unique` auf `lower(email)`), `password` (Bun-Hash), `is_deleted` (Soft-Delete), `role` (pg-Enum `user_role`: `admin`/`user`, Standard `user`) | –                                                   |
 | `projects`          | `id` (uuid), `user_id` (Eigentümer, nullable), `name`, `color` (pg-Enum `project_color`)                     | `user_id` -> `users.id`                             |
 | `tickets`           | `id`, `project_id`, `title`, `description`, `priority`, `assignee` (freier Text), `status`, `label`          | `project_id` -> `projects.id`, `priority`/`status` -> Lookup-Tabellen |
 | `ticket_statuses`   | `value` (PK): `todo`, `in-progress`, `done` (in Migration 0002 eingetragen)                                    | –                                                   |
@@ -103,6 +104,7 @@ Migrationen:
 | `0006_elite_whizzer.sql`      | Tabelle `pages`                                               |
 | `0007_robust_wallow.sql`      | Enum `user_role`, `users.role` (Standard `user`)              |
 | `0008_woozy_toxin.sql`        | Enums `friendship_status`, `conversation_type`, Tabellen `friendships`, `conversations`, `conversation_members`, `messages` |
+| `0009_colossal_miracleman.sql`| `users.email` (nullable), Unique-Index `users_email_unique` auf `lower(email)` |
 
 ### Zugriffsmodell
 
@@ -110,6 +112,7 @@ Migrationen:
 - **Tickets und Pages:** erben die Rechte ihres Projekts. Geprüft wird per `innerJoin` oder per `exists`-Subquery auf `projects.user_id` (`ticketOwnedByUser`, `pageOwnedByUser`). Wer ein Projekt angibt, das nicht ihm gehört, bekommt 404.
 - **Users:** Es gibt eine globale Rolle (`users.role`), `admin` oder `user`. Sie betrifft nur die User-Verwaltung, Admins sehen keine fremden Projekte, Tickets oder Pages.
   - Lesen (`GET /users`, `GET /users/{id}`) ist für alle angemeldeten User erlaubt. Das Frontend nutzt die Liste für die Auswahl der Assignees.
+  - **E-Mail:** Pflicht bei `/auth/register` und `POST /users`, änderbar per `PATCH`. Fremde E-Mails sieht nur ein Admin. Für alle anderen ist `email` bei fremden Usern `null` (`hideForeignEmail`, gleiche Regel wie `canManageUser`). Altaccounts ohne E-Mail haben `null`. Login läuft weiter nur über den Username. Eine Bestätigung per Mail gibt es nicht.
   - `POST /users` ist nur für Admins erlaubt. Die öffentliche Registrierung (`/auth/register`) legt immer `user` an.
   - `PATCH` und `DELETE /users/{id}`: für den eigenen Account oder als Admin (`canManageUser` in `routes/users.ts`), sonst 403. Das Feld `role` dürfen nur Admins setzen.
   - Ein Admin kann weder seine eigene Rolle ändern noch seinen eigenen Account löschen (409). Admins werden nur von anderen Admins herabgestuft oder gelöscht, so bleibt immer mindestens ein Admin übrig.
@@ -152,7 +155,7 @@ Vorlage: `.env.example`. `.env` steht in `.gitignore`.
 
 - **Aufbau einer Route:** `router.openapi(createRoute({ method, path, summary, tags, security, request, responses }), handler)`. Jede mögliche Antwort, auch 404, 409 und 500, wird in `responses` mit Schema dokumentiert. Geschützte Routen setzen `security: [{ BearerAuth: [] }]`.
 - **Handler:** holen Eingaben über `c.req.valid("json" | "param" | "query")`. Die DB-Logik steht in `try/catch`. Im `catch` werden bekannte Postgres-Fehlercodes ausgewertet (`23505` unique, `23503` FK), sonst gibt es `reportDatabaseError(operation, error)` und 500 mit `{ error: string }`.
-- **Postgres-Fehler erkennen:** Drizzle verpackt Treiberfehler in `DrizzleQueryError`. Der eigentliche `PostgresError` steckt in der `cause`-Kette, die deshalb durchlaufen werden muss. postgres.js nennt das Feld für den Constraint `constraint_name`, nicht `constraint`. Gemeinsame Prüfungen gehören nach `db/errors.ts` (bisher `isUsernameConflict`).
+- **Postgres-Fehler erkennen:** Drizzle verpackt Treiberfehler in `DrizzleQueryError`. Der eigentliche `PostgresError` steckt in der `cause`-Kette, die deshalb durchlaufen werden muss. postgres.js nennt das Feld für den Constraint `constraint_name`, nicht `constraint`. Gemeinsame Prüfungen gehören nach `db/errors.ts` (bisher `isUsernameConflict`, `isEmailConflict`).
 - **Fehlerformat:** immer `{ error: "<englische Meldung>" }`. Jede Routendatei hat ihr eigenes `errorSchema`. Validierungsfehler haben zusätzlich `details: { path, message }[]` (`validationErrorSchema`). `path` ist mit Punkten verbunden und bei Regeln über das ganze Objekt leer.
 - **400 in OpenAPI:** Jede Route mit `request` (Body, Params oder Query) trägt `400: validationErrorResponse` aus `validation.ts` in `responses` ein, direkt nach der 2xx-Antwort. Hat eine Route selbst eine fachliche 400-Antwort, wird das Schema eine `z.union([validationErrorSchema, errorSchema])` (Beispiel: `PATCH /pages/{id}`).
 - **Felder auswählen:** pro Ressource ein `xxxFields`-Objekt (z. B. `pageFields`) für `select` und `returning`. Passwörter werden nie zurückgegeben.
@@ -172,5 +175,5 @@ Vorlage: `.env.example`. `.env` steht in `.gitignore`.
 - **Unklare Meldung bei leeren PATCH-Bodies:** Die `refine`-Regeln („mindestens ein Feld“) haben keine eigene Meldung. Ein leerer Body liefert deshalb `details: [{ path: "", message: "Invalid input" }]`.
 - **Sensible Daten im Fehler-Log:** `reportDatabaseError` schreibt den ganzen `DrizzleQueryError` ins Log, inklusive der Query-Parameter. Bei fehlgeschlagenen Inserts oder Updates landen so Passwort-Hashes und Seiteninhalte in der Konsole.
 - **`projects.isReferencedProject`:** liegt noch lokal in `routes/projects.ts` statt in `db/errors.ts`. Die Funktion funktioniert, weil sie nur `code` prüft.
-- Mehrfach vorhandene Hilfsfunktionen und Schemas (`errorSchema`, `reportDatabaseError`, Username-/Passwort-Schemas) in den einzelnen Routendateien.
+- Mehrfach vorhandene Hilfsfunktionen und Schemas (`errorSchema`, `reportDatabaseError`, Username-/E-Mail-/Passwort-Schemas) in den einzelnen Routendateien.
 - Die Prüfung auf Unterseiten und das Löschen einer Page laufen nicht in einer Transaktion.

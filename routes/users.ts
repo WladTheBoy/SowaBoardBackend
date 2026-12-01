@@ -2,7 +2,7 @@ import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { and, eq } from "drizzle-orm";
 import { authMiddleware, type AuthEnv } from "../auth";
 import { db } from "../db";
-import { isUsernameConflict } from "../db/errors";
+import { isEmailConflict, isUsernameConflict } from "../db/errors";
 import { USER_ROLES, users, type UserRole } from "../db/schema";
 import { validationErrorResponse } from "../validation";
 
@@ -11,6 +11,12 @@ const roleSchema = z.enum(USER_ROLES);
 const userSchema = z.object({
   id: z.uuid(),
   username: z.string(),
+  email: z
+    .email()
+    .nullable()
+    .describe(
+      "Only visible for your own account or to admins, otherwise null. Also null for accounts created before email was required.",
+    ),
   role: roleSchema,
   isDeleted: z.boolean(),
 });
@@ -20,12 +26,20 @@ const errorSchema = z.object({
 });
 
 const usernameSchema = z.string().trim().min(3).max(50);
+const emailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(254)
+  .pipe(z.email())
+  .openapi({ format: "email", description: "Stored lowercase" });
 const passwordSchema = z.string().min(8).max(128);
 const userIdParams = z.object({ id: z.uuid() });
 
 const userFields = {
   id: users.id,
   username: users.username,
+  email: users.email,
   role: users.role,
   isDeleted: users.isDeleted,
 };
@@ -34,6 +48,13 @@ type AuthenticatedUser = AuthEnv["Variables"]["authenticatedUser"];
 
 function canManageUser(actor: AuthenticatedUser, targetId: string): boolean {
   return actor.id === targetId || actor.role === "admin";
+}
+
+function hideForeignEmail<T extends { id: string; email: string | null }>(
+  actor: AuthenticatedUser,
+  user: T,
+): T {
+  return canManageUser(actor, user.id) ? user : { ...user, email: null };
 }
 
 function reportDatabaseError(operation: string, error: unknown): void {
@@ -58,6 +79,7 @@ usersRoutes.openapi(
           "application/json": {
             schema: z.object({
               username: usernameSchema,
+              email: emailSchema,
               password: passwordSchema,
               role: roleSchema.default("user"),
             }),
@@ -76,7 +98,7 @@ usersRoutes.openapi(
         content: { "application/json": { schema: errorSchema } },
       },
       409: {
-        description: "Username already exists",
+        description: "Username or email already exists",
         content: { "application/json": { schema: errorSchema } },
       },
       500: {
@@ -86,7 +108,7 @@ usersRoutes.openapi(
     },
   }),
   async (c) => {
-    const { username, password, role } = c.req.valid("json");
+    const { username, email, password, role } = c.req.valid("json");
     if (c.get("authenticatedUser").role !== "admin") {
       return c.json({ error: "Forbidden" }, 403);
     }
@@ -94,13 +116,16 @@ usersRoutes.openapi(
     try {
       const [user] = await db
         .insert(users)
-        .values({ username, password: await Bun.password.hash(password), role })
+        .values({ username, email, password: await Bun.password.hash(password), role })
         .returning(userFields);
 
       return c.json(user!, 201);
     } catch (error) {
       if (isUsernameConflict(error)) {
         return c.json({ error: "Username already exists" }, 409);
+      }
+      if (isEmailConflict(error)) {
+        return c.json({ error: "Email already exists" }, 409);
       }
 
       reportDatabaseError("creation", error);
@@ -135,7 +160,11 @@ usersRoutes.openapi(
         .select(userFields)
         .from(users)
         .where(eq(users.isDeleted, false));
-      return c.json(result, 200);
+      const actor = c.get("authenticatedUser");
+      return c.json(
+        result.map((user) => hideForeignEmail(actor, user)),
+        200,
+      );
     } catch (error) {
       reportDatabaseError("listing", error);
       return c.json({ error: "Could not list users" }, 500);
@@ -180,7 +209,7 @@ usersRoutes.openapi(
         return c.json({ error: "User not found" }, 404);
       }
 
-      return c.json(user, 200);
+      return c.json(hideForeignEmail(c.get("authenticatedUser"), user), 200);
     } catch (error) {
       reportDatabaseError("lookup", error);
       return c.json({ error: "Could not get user" }, 500);
@@ -205,12 +234,14 @@ usersRoutes.openapi(
             schema: z
               .object({
                 username: usernameSchema.optional(),
+                email: emailSchema.optional(),
                 password: passwordSchema.optional(),
                 role: roleSchema.optional(),
               })
               .refine(
                 (body) =>
                   body.username !== undefined ||
+                  body.email !== undefined ||
                   body.password !== undefined ||
                   body.role !== undefined,
               ),
@@ -233,7 +264,8 @@ usersRoutes.openapi(
         content: { "application/json": { schema: errorSchema } },
       },
       409: {
-        description: "Username already exists, or an admin tried to change their own role",
+        description:
+          "Username or email already exists, or an admin tried to change their own role",
         content: { "application/json": { schema: errorSchema } },
       },
       500: {
@@ -258,8 +290,10 @@ usersRoutes.openapi(
     }
 
     try {
-      const changes: { username?: string; password?: string; role?: UserRole } = {};
+      const changes: { username?: string; email?: string; password?: string; role?: UserRole } =
+        {};
       if (body.username !== undefined) changes.username = body.username;
+      if (body.email !== undefined) changes.email = body.email;
       if (body.password !== undefined) {
         changes.password = await Bun.password.hash(body.password);
       }
@@ -279,6 +313,9 @@ usersRoutes.openapi(
     } catch (error) {
       if (isUsernameConflict(error)) {
         return c.json({ error: "Username already exists" }, 409);
+      }
+      if (isEmailConflict(error)) {
+        return c.json({ error: "Email already exists" }, 409);
       }
 
       reportDatabaseError("update", error);

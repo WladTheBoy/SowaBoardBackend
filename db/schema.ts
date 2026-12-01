@@ -52,11 +52,16 @@ export const users = pgTable(
   {
     id: uuid("id").defaultRandom().primaryKey(),
     username: text("username").notNull(),
+    // Nullable because accounts created before this column existed have no address.
+    email: text("email"),
     password: text("password").notNull(),
     isDeleted: boolean("is_deleted").notNull().default(false),
     role: userRoleEnum("role").notNull().default("user"),
   },
-  (table) => [unique("users_username_unique").on(table.username)],
+  (table) => [
+    unique("users_username_unique").on(table.username),
+    uniqueIndex("users_email_unique").on(sql`lower(${table.email})`),
+  ],
 );
 
 export const projects = pgTable("projects", {

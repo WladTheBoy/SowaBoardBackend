@@ -18,3 +18,7 @@ export function isUniqueViolation(error: unknown, constraintName: string): boole
 export function isUsernameConflict(error: unknown): boolean {
   return isUniqueViolation(error, "users_username_unique");
 }
+
+export function isEmailConflict(error: unknown): boolean {
+  return isUniqueViolation(error, "users_email_unique");
+}

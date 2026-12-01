@@ -7,18 +7,33 @@ import {
   type AuthEnv,
 } from "../auth";
 import { db } from "../db";
-import { isUsernameConflict } from "../db/errors";
+import { isEmailConflict, isUsernameConflict } from "../db/errors";
 import { USER_ROLES, users } from "../db/schema";
 import { validationErrorResponse } from "../validation";
 
 const usernameSchema = z.string().trim().min(3).max(50);
+const emailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(254)
+  .pipe(z.email())
+  .openapi({ format: "email", description: "Stored lowercase" });
 const passwordSchema = z.string().min(8).max(128);
 const errorSchema = z.object({ error: z.string() });
 const userSchema = z.object({
   id: z.uuid(),
   username: z.string(),
+  email: z.email().nullable().describe("Null for accounts created before email was required"),
   role: z.enum(USER_ROLES),
 });
+
+const userFields = {
+  id: users.id,
+  username: users.username,
+  email: users.email,
+  role: users.role,
+};
 const authResponseSchema = z.object({
   accessToken: z.string(),
   tokenType: z.literal("Bearer"),
@@ -42,7 +57,11 @@ authRoutes.openapi(
       body: {
         content: {
           "application/json": {
-            schema: z.object({ username: usernameSchema, password: passwordSchema }),
+            schema: z.object({
+              username: usernameSchema,
+              email: emailSchema,
+              password: passwordSchema,
+            }),
           },
         },
       },
@@ -54,7 +73,7 @@ authRoutes.openapi(
       },
       400: validationErrorResponse,
       409: {
-        description: "Username already exists",
+        description: "Username or email already exists",
         content: { "application/json": { schema: errorSchema } },
       },
       500: {
@@ -64,12 +83,12 @@ authRoutes.openapi(
     },
   }),
   async (c) => {
-    const { username, password } = c.req.valid("json");
+    const { username, email, password } = c.req.valid("json");
     try {
       const [user] = await db
         .insert(users)
-        .values({ username, password: await Bun.password.hash(password) })
-        .returning({ id: users.id, username: users.username, role: users.role });
+        .values({ username, email, password: await Bun.password.hash(password) })
+        .returning(userFields);
 
       const accessToken = await createAccessToken(user!);
       return c.json(
@@ -84,6 +103,9 @@ authRoutes.openapi(
     } catch (error) {
       if (isUsernameConflict(error)) {
         return c.json({ error: "Username already exists" }, 409);
+      }
+      if (isEmailConflict(error)) {
+        return c.json({ error: "Email already exists" }, 409);
       }
 
       reportDatabaseError("registration", error);
@@ -127,12 +149,7 @@ authRoutes.openapi(
     const { username, password } = c.req.valid("json");
     try {
       const [user] = await db
-        .select({
-          id: users.id,
-          username: users.username,
-          role: users.role,
-          password: users.password,
-        })
+        .select({ ...userFields, password: users.password })
         .from(users)
         .where(and(eq(users.username, username), eq(users.isDeleted, false)))
         .limit(1);
@@ -147,7 +164,7 @@ authRoutes.openapi(
           accessToken,
           tokenType: "Bearer" as const,
           expiresIn: accessTokenLifetimeSeconds,
-          user: { id: user.id, username: user.username, role: user.role },
+          user: { id: user.id, username: user.username, email: user.email, role: user.role },
         },
         200,
       );
