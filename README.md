@@ -53,13 +53,13 @@ bun run db:generate
 
 Die User-Endpunkte sind in Swagger unter `/docs` beschrieben:
 
-- `POST /users` — User anlegen (`username`, `password`, optional `role`), nur für Admins
+- `POST /users` — User anlegen (`username`, `email`, `password`, optional `role`), nur für Admins
 - `GET /users` — User auflisten
 - `GET /users/{id}` — User abrufen
-- `PATCH /users/{id}` — Username, Passwort und/oder Rolle ändern (eigener Account oder Admin, Rolle nur durch Admins)
+- `PATCH /users/{id}` — Username, E-Mail, Passwort und/oder Rolle ändern (eigener Account oder Admin, Rolle nur durch Admins)
 - `DELETE /users/{id}` — User löschen (eigener Account oder Admin)
 
-Passwörter müssen mindestens 8 Zeichen lang sein und werden mit Bun gehasht in der Datenbank gespeichert. API-Antworten enthalten nie Passwort oder Hash. Usernamen müssen zwischen 3 und 50 Zeichen lang sein und eindeutig sein. `DELETE /users/{id}` setzt `is_deleted` auf `true`, statt den Datensatz physisch zu entfernen. Gelöschte User werden in Listen und bei Einzelabrufen nicht mehr angezeigt; neue User starten mit `is_deleted = false`.
+Passwörter müssen mindestens 8 Zeichen lang sein und werden mit Bun gehasht in der Datenbank gespeichert. API-Antworten enthalten nie Passwort oder Hash. Usernamen müssen zwischen 3 und 50 Zeichen lang sein und eindeutig sein. Die E-Mail-Adresse ist bei Registrierung und `POST /users` Pflicht, wird getrimmt und kleingeschrieben gespeichert und muss unabhängig von Groß-/Kleinschreibung eindeutig sein. Sie ist nur für den eigenen Account und für Admins sichtbar, bei fremden Usern liefern `GET /users` und `GET /users/{id}` `email: null`. `DELETE /users/{id}` setzt `is_deleted` auf `true`, statt den Datensatz physisch zu entfernen. Gelöschte User werden in Listen und bei Einzelabrufen nicht mehr angezeigt; neue User starten mit `is_deleted = false`.
 
 Alle User-, Projekt- und Ticket-CRUD-Endpunkte erfordern ein gültiges JWT. Gelöschte Accounts werden bei jeder JWT-Prüfung abgewiesen.
 
@@ -113,11 +113,13 @@ WHERE user_id IS NULL;
 
 ## Authentifizierung
 
-- `POST /auth/register` — Account registrieren; liefert direkt ein JWT
+- `POST /auth/register` — Account mit `username`, `email` und `password` registrieren; liefert direkt ein JWT
 - `POST /auth/login` — mit Username und Passwort anmelden; liefert ein JWT mit 1 Stunde Laufzeit
 - `GET /auth/me` — authentifizierten Account abrufen
 
 Für geschützte Aufrufe das Token als `Authorization: Bearer <token>` senden. `/`, `/health/db`, `/docs`, `/openapi.yaml`, Registrierung und Login bleiben öffentlich.
+
+Der Login läuft über den Username, nicht über die E-Mail. Accounts, die vor Einführung der E-Mail angelegt wurden, haben `email: null`, bis sie selbst oder ein Admin per `PATCH /users/{id}` eine E-Mail setzen.
 
 ## Rollen und erster Admin
 

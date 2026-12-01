@@ -14,6 +14,7 @@ Chronologisches Protokoll aller Änderungen durch Claude. Neue Einträge kommen 
 - `routes/auth.ts` – `emailSchema`, Register verlangt `email`, 409 `Email already exists`, `email` in allen User-Antworten
 - `routes/users.ts` – `email` in `POST` (Pflicht) und `PATCH` (optional), 409 bei Konflikt, `hideForeignEmail` für `GET /users` und `GET /users/{id}`
 - `tests/helpers.ts` – Test-User mit E-Mail, `tests/auth.test.ts` – neu (7 Tests)
+- `README.md` – E-Mail bei Registrierung, `POST`/`PATCH /users`, Sichtbarkeit und Altaccounts
 - `docs/PROJECT_STRUCTURE.md`, `docs/API.md` – aktualisiert
   **Hinweise:**
   - **Breaking Change:** `/auth/register` ohne `email` ergibt 400. Das Registrierungsformular im Frontend braucht ein E-Mail-Feld. Im Frontend `openapi/openapi.yaml` aktualisieren und `bun run api:generate` ausführen.
