@@ -3,6 +3,7 @@ import { and, eq, exists } from "drizzle-orm";
 import { authMiddleware, type AuthEnv } from "../auth";
 import { db } from "../db";
 import { pages, projects } from "../db/schema";
+import { validationErrorResponse, validationErrorSchema } from "../validation";
 
 const pageSchema = z.object({
   id: z.uuid(),
@@ -139,6 +140,7 @@ pagesRoutes.openapi(
         description: "Page created",
         content: { "application/json": { schema: pageSchema } },
       },
+      400: validationErrorResponse,
       404: {
         description: "Project or parent page not found",
         content: { "application/json": { schema: errorSchema } },
@@ -193,6 +195,7 @@ pagesRoutes.openapi(
         description: "Pages returned",
         content: { "application/json": { schema: z.array(pageSchema) } },
       },
+      400: validationErrorResponse,
       500: {
         description: "Could not list pages",
         content: { "application/json": { schema: errorSchema } },
@@ -232,6 +235,7 @@ pagesRoutes.openapi(
         description: "Page returned",
         content: { "application/json": { schema: pageSchema } },
       },
+      400: validationErrorResponse,
       404: {
         description: "Page not found",
         content: { "application/json": { schema: errorSchema } },
@@ -285,8 +289,12 @@ pagesRoutes.openapi(
         content: { "application/json": { schema: pageSchema } },
       },
       400: {
-        description: "Parent page would create a cycle",
-        content: { "application/json": { schema: errorSchema } },
+        description: "Invalid request, or parent page would create a cycle",
+        content: {
+          "application/json": {
+            schema: z.union([validationErrorSchema, errorSchema]),
+          },
+        },
       },
       404: {
         description: "Page or parent page not found",
@@ -354,6 +362,7 @@ pagesRoutes.openapi(
     request: { params: pageIdParams },
     responses: {
       204: { description: "Page deleted" },
+      400: validationErrorResponse,
       404: {
         description: "Page not found",
         content: { "application/json": { schema: errorSchema } },

@@ -4,6 +4,7 @@ import { authMiddleware, type AuthEnv } from "../auth";
 import { db } from "../db";
 import { isUsernameConflict } from "../db/errors";
 import { USER_ROLES, users, type UserRole } from "../db/schema";
+import { validationErrorResponse } from "../validation";
 
 const roleSchema = z.enum(USER_ROLES);
 
@@ -69,6 +70,7 @@ usersRoutes.openapi(
         description: "User created",
         content: { "application/json": { schema: userSchema } },
       },
+      400: validationErrorResponse,
       403: {
         description: "Only admins can create users",
         content: { "application/json": { schema: errorSchema } },
@@ -154,6 +156,7 @@ usersRoutes.openapi(
         description: "User returned",
         content: { "application/json": { schema: userSchema } },
       },
+      400: validationErrorResponse,
       404: {
         description: "User not found",
         content: { "application/json": { schema: errorSchema } },
@@ -220,6 +223,7 @@ usersRoutes.openapi(
         description: "User updated",
         content: { "application/json": { schema: userSchema } },
       },
+      400: validationErrorResponse,
       403: {
         description: "Not allowed to update this account or to change roles",
         content: { "application/json": { schema: errorSchema } },
@@ -295,6 +299,7 @@ usersRoutes.openapi(
     request: { params: userIdParams },
     responses: {
       204: { description: "User deleted" },
+      400: validationErrorResponse,
       403: {
         description: "Not allowed to delete this account",
         content: { "application/json": { schema: errorSchema } },

@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { authMiddleware, type AuthEnv } from "../auth";
 import { db } from "../db";
 import { PROJECT_COLORS, projects } from "../db/schema";
+import { validationErrorResponse } from "../validation";
 
 const projectSchema = z.object({
   id: z.uuid(),
@@ -61,6 +62,7 @@ projectsRoutes.openapi(
         description: "Project created",
         content: { "application/json": { schema: projectSchema } },
       },
+      400: validationErrorResponse,
       500: {
         description: "Could not create project",
         content: { "application/json": { schema: errorSchema } },
@@ -131,6 +133,7 @@ projectsRoutes.openapi(
         description: "Project returned",
         content: { "application/json": { schema: projectSchema } },
       },
+      400: validationErrorResponse,
       404: {
         description: "Project not found",
         content: { "application/json": { schema: errorSchema } },
@@ -189,6 +192,7 @@ projectsRoutes.openapi(
         description: "Project updated",
         content: { "application/json": { schema: projectSchema } },
       },
+      400: validationErrorResponse,
       404: {
         description: "Project not found",
         content: { "application/json": { schema: errorSchema } },
@@ -233,6 +237,7 @@ projectsRoutes.openapi(
     request: { params: projectIdParams },
     responses: {
       204: { description: "Project deleted" },
+      400: validationErrorResponse,
       404: {
         description: "Project not found",
         content: { "application/json": { schema: errorSchema } },

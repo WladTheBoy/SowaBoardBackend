@@ -2,15 +2,31 @@ import { swaggerUI } from "@hono/swagger-ui";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { sql } from "drizzle-orm";
 import { cors } from "hono/cors";
+import { HTTPException } from "hono/http-exception";
 import { stringify } from "yaml";
 import { db } from "./db";
 import { authRoutes } from "./routes/auth";
+import { conversationsRoutes } from "./routes/conversations";
+import { friendsRoutes } from "./routes/friends";
 import { pagesRoutes } from "./routes/pages";
 import { projectsRoutes } from "./routes/projects";
 import { ticketsRoutes } from "./routes/tickets";
 import { usersRoutes } from "./routes/users";
+import { validationHook } from "./validation";
 
-const app = new OpenAPIHono();
+// Sub-routers mounted via app.route() inherit this hook.
+const app = new OpenAPIHono({ defaultHook: validationHook });
+
+app.onError((error, c) => {
+  if (error instanceof HTTPException) {
+    return c.json({ error: error.message || "Request failed" }, error.status);
+  }
+
+  console.error("Unhandled request error:", error);
+  return c.json({ error: "Internal server error" }, 500);
+});
+
+app.notFound((c) => c.json({ error: "Not found" }, 404));
 
 const corsOrigins = (
   Bun.env.CORS_ORIGIN ?? "http://localhost:5173,http://127.0.0.1:5173"
@@ -108,6 +124,8 @@ app.route("/", authRoutes);
 app.route("/", pagesRoutes);
 app.route("/", projectsRoutes);
 app.route("/", ticketsRoutes);
+app.route("/", friendsRoutes);
+app.route("/", conversationsRoutes);
 
 const openApiConfig = {
   openapi: "3.1.0" as const,
@@ -125,6 +143,8 @@ const openApiConfig = {
     { name: "Tickets", description: "Ticket management endpoints." },
     { name: "Ticket Statuses", description: "Available ticket status values." },
     { name: "Ticket Priorities", description: "Available ticket priority values." },
+    { name: "Friends", description: "Friend requests and friend list." },
+    { name: "Conversations", description: "Direct conversations between friends." },
   ],
 };
 

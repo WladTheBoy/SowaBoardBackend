@@ -1,30 +1,37 @@
 # Projektstruktur
 
-_Zuletzt aktualisiert: 2026-11-30 – Globale Admin-Rolle_
+_Zuletzt aktualisiert: 2026-12-01 – Freundschaften und 1:1-Chats_
 
 ## Überblick
 
-SowaBoardBackend ist die REST-API für SowaBoard, ein Projekt-Board mit Projekten, Tickets und Seiten (Dokumentation pro Projekt). Das Backend läuft auf Bun mit Hono, validiert alle Ein- und Ausgaben mit Zod und erzeugt daraus die OpenAPI-Spezifikation. Daten liegen in PostgreSQL und werden über Drizzle ORM angesprochen. Das Frontend ist eine Electron/React-App in einem separaten Repository (`../SowaBoard`), die ihren API-Client aus der OpenAPI-Spezifikation dieses Backends generiert.
+SowaBoardBackend ist die REST-API für SowaBoard, ein Projekt-Board mit Projekten, Tickets und Seiten (Dokumentation pro Projekt). Dazu kommen Freundschaften und 1:1-Chats zwischen befreundeten Benutzern. Das Backend läuft auf Bun mit Hono, validiert alle Ein- und Ausgaben mit Zod und erzeugt daraus die OpenAPI-Spezifikation. Daten liegen in PostgreSQL und werden über Drizzle ORM angesprochen. Das Frontend ist eine Electron/React-App in einem separaten Repository (`../SowaBoard`), die ihren API-Client aus der OpenAPI-Spezifikation dieses Backends generiert.
 
 ## Verzeichnisbaum
 
 ```
 SowaBoardBackend/
-├── index.ts              # App-Einstieg: CORS, Health-Routen, Router-Mounting, OpenAPI/Swagger, Bun-Server-Export
+├── index.ts              # App-Einstieg: CORS, defaultHook, onError/notFound, Health-Routen, Router-Mounting, OpenAPI/Swagger, Bun-Server-Export
 ├── auth.ts               # JWT-Secret-Prüfung, Token-Erzeugung, authMiddleware, AuthEnv-Typ
+├── validation.ts         # Format der Validierungsfehler: validationHook, validationErrorSchema, validationErrorResponse
 ├── db.ts                 # postgres-Client + Drizzle-Instanz (db)
 ├── db/
-│   ├── schema.ts         # Drizzle-Tabellen, Enums, Konstanten (Status, Prioritäten, Farben, Rollen)
-│   └── errors.ts         # Erkennung von Postgres-Fehlern (isUsernameConflict)
+│   ├── schema.ts         # Drizzle-Tabellen, Enums, Konstanten (Status, Prioritäten, Farben, Rollen, Freundschafts- und Chat-Typen)
+│   └── errors.ts         # Erkennung von Postgres-Fehlern (isUniqueViolation, isUsernameConflict)
 ├── routes/
 │   ├── auth.ts           # /auth/register, /auth/login, /auth/me
 │   ├── users.ts          # /users CRUD (geschützt)
 │   ├── projects.ts       # /projects CRUD (geschützt, eigentümerbezogen)
 │   ├── tickets.ts        # /tickets CRUD, /ticket-statuses, /ticket-priorities (geschützt)
-│   └── pages.ts          # /pages CRUD (geschützt, Seitenhierarchie)
-├── drizzle/              # Generierte SQL-Migrationen 0000–0007 + meta/ (Snapshots, Journal)
+│   ├── pages.ts          # /pages CRUD (geschützt, Seitenhierarchie)
+│   ├── friends.ts        # /friends, /friends/requests (geschützt)
+│   └── conversations.ts  # /conversations, Nachrichten, Lesemarker (geschützt, nur Mitglieder)
+├── tests/
+│   ├── helpers.ts        # request() über server.fetch, Test-User anlegen, Freundschaft herstellen, Aufräumen
+│   ├── friends.test.ts   # Tests für /friends
+│   └── conversations.test.ts # Tests für /conversations
+├── drizzle/              # Generierte SQL-Migrationen 0000–0008 + meta/ (Snapshots, Journal)
 ├── drizzle.config.ts     # drizzle-kit-Konfiguration (Schema, Ausgabeordner, DATABASE_URL)
-├── docs/                 # Projektdokumentation für Claude und Entwickler
+├── docs/                 # Projektdokumentation für Claude und Entwickler (inkl. decisions/ für ADRs)
 ├── .env.example          # Vorlage für Umgebungsvariablen
 ├── CLAUDE.md             # Verbindliche Arbeitsregeln für Claude
 ├── README.md             # Einrichtung und Endpunktübersicht (deutsch)
@@ -44,7 +51,11 @@ Nicht Teil dieses Repositorys. Das Frontend liegt in `../SowaBoard` (Electron, R
 ## Backend (Bun / Hono / Zod / OpenAPI / Swagger)
 
 - **Einstiegspunkt / Server-Start:** `index.ts` exportiert `{ port, fetch }` als Default, Bun startet daraus den Server. Entwicklung mit `bun run dev` (Watch-Modus). Port aus `PORT`, Standard 3000.
-- **Routen-Struktur:** Jede Datei in `routes/` exportiert eine eigene `OpenAPIHono<AuthEnv>`-Instanz (`usersRoutes`, `authRoutes`, `pagesRoutes`, `projectsRoutes`, `ticketsRoutes`). `index.ts` hängt alle unter `/` ein. Die Pfade stehen vollständig in den Routendateien.
+- **Routen-Struktur:** Jede Datei in `routes/` exportiert eine eigene `OpenAPIHono<AuthEnv>`-Instanz (`usersRoutes`, `authRoutes`, `pagesRoutes`, `projectsRoutes`, `ticketsRoutes`, `friendsRoutes`, `conversationsRoutes`). `index.ts` hängt alle unter `/` ein. Die Pfade stehen vollständig in den Routendateien.
+- **Fehlerbehandlung (`index.ts`):**
+  - Das Haupt-App wird mit `defaultHook: validationHook` erzeugt. Die eingehängten Router erben den Hook, weil `@hono/zod-openapi` ihn zur Laufzeit in den Eltern-Apps sucht. Die Router brauchen deshalb keinen eigenen Hook.
+  - `app.onError`: Eine `HTTPException`, zum Beispiel bei kaputtem JSON, wird zu `{ error }` mit ihrem Status. Alles andere wird geloggt und als `500 { error: "Internal server error" }` beantwortet.
+  - `app.notFound` liefert `404 { error: "Not found" }`.
 - **Zod-Schemas (Ort):** Direkt in der jeweiligen Routendatei, oben definiert (z. B. `ticketInputSchema`, `pageCreateSchema`). Es gibt keine gemeinsame Schema-Datei. Erlaubte Werte für Status, Prioritäten und Farben kommen als `as const`-Arrays aus `db/schema.ts`.
 - **OpenAPI / Swagger:** OpenAPI 3.1, erzeugt über `app.getOpenAPI31Document`. Die Spezifikation liegt unter `GET /openapi.yaml` (als YAML-Download), die Swagger-UI unter `GET /docs`. Das Security-Schema `BearerAuth` ist in `index.ts` registriert.
 - **Öffentliche Routen:** `/`, `/health/db`, `/docs`, `/openapi.yaml`, `/auth/register`, `/auth/login`. Alle anderen Routen erfordern ein JWT.
@@ -70,7 +81,14 @@ PostgreSQL über `postgres` (postgres.js) und `drizzle-orm/postgres-js`. Das Sch
 | `ticket_priorities` | `value` (PK): `Niedrig`, `Mittel`, `Hoch` (in Migration 0002 eingetragen)                                      | –                                                   |
 | `pages`             | `id`, `project_id`, `title` (Standard `Unbenannte Seite`), `content`, `icon`, `parent_id`, `order`, `created_by_id`, `updated_by_id`, `created_at`, `updated_at` | `project_id` -> `projects.id`, `parent_id` -> `pages.id`, `created_by_id`/`updated_by_id` -> `users.id` |
 
+| `friendships`       | `id`, `requester_id`, `addressee_id`, `status` (pg-Enum `friendship_status`: `pending`/`accepted`/`declined`/`blocked`), `created_at`, `responded_at`. Unique-Index `friendships_pair_unique` auf `(least, greatest)` der beiden IDs, Check `friendships_not_self` | `requester_id`/`addressee_id` -> `users.id` |
+| `conversations`     | `id`, `type` (pg-Enum `conversation_type`, bisher nur `direct`), `direct_user_low_id`/`direct_user_high_id` (sortiertes Paar, nur bei `direct`), `created_at`, `last_message_at`. Unique-Index `conversations_direct_pair_unique`, Check `conversations_direct_pair_check` | `direct_user_*_id` -> `users.id` |
+| `conversation_members` | PK `(conversation_id, user_id)`, `last_read_at`, `joined_at`, Index auf `user_id` | `conversation_id` -> `conversations.id`, `user_id` -> `users.id` |
+| `messages`          | `id`, `conversation_id`, `sender_id`, `body` (Check 1 bis 4000 Zeichen), `client_message_id`, `created_at`, `deleted_at`. Index `(conversation_id, created_at desc, id desc)`, Unique `(sender_id, client_message_id)` | `conversation_id` -> `conversations.id`, `sender_id` -> `users.id` |
+
 Alle Fremdschlüssel nutzen `ON DELETE no action`. Es gibt kein Cascade-Löschen.
+
+`messages.created_at`, `conversations.last_message_at` und `conversation_members.last_read_at` haben Millisekunden-Präzision (`timestamp(3)`), damit sie exakt als JS-`Date` darstellbar sind. Der Pagination-Cursor und `unreadCount` hängen davon ab.
 
 Migrationen:
 
@@ -84,6 +102,7 @@ Migrationen:
 | `0005_deep_frightful_four.sql`| `projects.user_id` (Eigentümer)                               |
 | `0006_elite_whizzer.sql`      | Tabelle `pages`                                               |
 | `0007_robust_wallow.sql`      | Enum `user_role`, `users.role` (Standard `user`)              |
+| `0008_woozy_toxin.sql`        | Enums `friendship_status`, `conversation_type`, Tabellen `friendships`, `conversations`, `conversation_members`, `messages` |
 
 ### Zugriffsmodell
 
@@ -96,6 +115,15 @@ Migrationen:
   - Ein Admin kann weder seine eigene Rolle ändern noch seinen eigenen Account löschen (409). Admins werden nur von anderen Admins herabgestuft oder gelöscht, so bleibt immer mindestens ein Admin übrig.
   - Alle Berechtigungsprüfungen laufen vor der DB-Abfrage.
   - Den ersten Admin legt man per SQL an (siehe README).
+- **Freundschaften:** Anfragen gehen nur per exaktem Benutzernamen (Groß-/Kleinschreibung zählt). Es gibt keine Suche nach Teilstrings.
+  - Pro Benutzerpaar existiert höchstens eine Zeile in `friendships`. Eine abgelehnte Zeile wird bei einer neuen Anfrage wiederverwendet. Entfernte Freundschaften werden hart gelöscht.
+  - Annehmen darf nur der Empfänger (Absender 403, Unbeteiligte 404). Ablehnen darf der Empfänger, zurückziehen der Absender.
+  - `blocked` verhält sich bei einer Anfrage wie ein unbekannter Benutzer (404). Einen Endpunkt zum Blockieren gibt es noch nicht.
+  - Gelöschte Benutzer gelten als unbekannt und erscheinen nicht in Listen.
+- **Chats:** Jeder Chat-Endpunkt prüft die Mitgliedschaft in `conversation_members`. Nichtmitglieder bekommen 404, nicht 403.
+  - Direktchats lassen sich nur mit angenommenen Freunden anlegen und beschreiben (403). Nach dem Entfernen der Freundschaft bleibt der Verlauf lesbar.
+  - Pro Paar gibt es nur einen Direktchat. Das garantiert der Unique-Index, siehe `docs/decisions/0002-direct-conversation-uniqueness.md`.
+  - **Live-Updates (geplant):** Ein späterer WebSocket setzt nach `insertMessage` in `routes/conversations.ts` an. Die Funktion liefert die gespeicherte Nachricht nach dem Commit. Die Empfänger stehen in `conversation_members`.
 
 ## Scripts (package.json)
 
@@ -105,8 +133,9 @@ Migrationen:
 | `db:generate` | `drizzle-kit generate`, Migration aus `db/schema.ts` erzeugen |
 | `db:migrate`  | `drizzle-kit migrate`, Migrationen auf die DB anwenden      |
 | `typecheck`   | `bun check`, Typprüfung                                     |
+| `test`        | `bun test`, Tests in `tests/`                                 |
 
-Es gibt keine Lint- und keine Test-Scripts und keine Tests.
+Es gibt kein Lint-Script. Die Tests laufen über `server.fetch` aus `index.ts` gegen die Datenbank aus `.env`, ein laufender Server ist nicht nötig. Sie legen eigene User `test_claude_<zufall>` an und löschen alle angelegten Zeilen am Ende hart (`cleanupTestUsers`).
 
 ## Konfiguration & Umgebungsvariablen
 
@@ -124,18 +153,23 @@ Vorlage: `.env.example`. `.env` steht in `.gitignore`.
 - **Aufbau einer Route:** `router.openapi(createRoute({ method, path, summary, tags, security, request, responses }), handler)`. Jede mögliche Antwort, auch 404, 409 und 500, wird in `responses` mit Schema dokumentiert. Geschützte Routen setzen `security: [{ BearerAuth: [] }]`.
 - **Handler:** holen Eingaben über `c.req.valid("json" | "param" | "query")`. Die DB-Logik steht in `try/catch`. Im `catch` werden bekannte Postgres-Fehlercodes ausgewertet (`23505` unique, `23503` FK), sonst gibt es `reportDatabaseError(operation, error)` und 500 mit `{ error: string }`.
 - **Postgres-Fehler erkennen:** Drizzle verpackt Treiberfehler in `DrizzleQueryError`. Der eigentliche `PostgresError` steckt in der `cause`-Kette, die deshalb durchlaufen werden muss. postgres.js nennt das Feld für den Constraint `constraint_name`, nicht `constraint`. Gemeinsame Prüfungen gehören nach `db/errors.ts` (bisher `isUsernameConflict`).
-- **Fehlerformat:** immer `{ error: "<englische Meldung>" }`. Jede Routendatei hat ihr eigenes `errorSchema`.
+- **Fehlerformat:** immer `{ error: "<englische Meldung>" }`. Jede Routendatei hat ihr eigenes `errorSchema`. Validierungsfehler haben zusätzlich `details: { path, message }[]` (`validationErrorSchema`). `path` ist mit Punkten verbunden und bei Regeln über das ganze Objekt leer.
+- **400 in OpenAPI:** Jede Route mit `request` (Body, Params oder Query) trägt `400: validationErrorResponse` aus `validation.ts` in `responses` ein, direkt nach der 2xx-Antwort. Hat eine Route selbst eine fachliche 400-Antwort, wird das Schema eine `z.union([validationErrorSchema, errorSchema])` (Beispiel: `PATCH /pages/{id}`).
 - **Felder auswählen:** pro Ressource ein `xxxFields`-Objekt (z. B. `pageFields`) für `select` und `returning`. Passwörter werden nie zurückgegeben.
 - **IDs:** UUIDs, Pfadparameter werden mit `z.uuid()` validiert.
 - **PATCH-Bodies:** Input-Schema mit `.partial().refine((body) => Object.keys(body).length > 0)`, damit leere Bodies abgewiesen werden.
 - **Löschen:** User werden soft-gelöscht (`is_deleted`). Projekte, Tickets und Pages werden hart gelöscht. Projekte mit Tickets oder Pages ergeben 409 (über den FK-Fehler). Pages mit Unterseiten ergeben 409 (wird vorab geprüft).
 - **Seitenhierarchie:** Die Elternseite muss im selben Projekt liegen. Zyklen werden per Schleife über die `parent_id`-Kette erkannt (`parentWouldCreateCycle`).
 - **Sprache:** API-Texte, Meldungen und OpenAPI-Beschreibungen sind englisch. README und `/docs` sind deutsch. Die Prioritätswerte sind deutsch (`Niedrig`, `Mittel`, `Hoch`).
+- **Postgres-Constraints erkennen:** `isUniqueViolation(error, constraintName)` aus `db/errors.ts`. Bei Konflikten durch parallele Requests (zum Beispiel `friendships_pair_unique`, `messages_sender_client_message_unique`) wird einmal neu ausgewertet, statt 500 zu liefern.
+- **Cursor-Pagination:** Kein Offset. Der Cursor ist opak (base64url aus `createdAt|id`), abgefragt wird mit `(created_at, id) < (cursor)` und `limit + 1`.
+- **Tests:** Neue Endpunkte bekommen Tests in `tests/`. Test-User und ihre Daten werden in `afterAll` aufgeräumt.
 - **Schemaänderungen:** `db/schema.ts` anpassen, dann `bun run db:generate` und `bun run db:migrate`. Feste Startwerte werden in der generierten Migration ergänzt (siehe 0002).
 
 ## Bekannte Probleme
 
-- **Format der Validierungsfehler:** Zod-Fehler (400) kommen im Standardformat von `@hono/zod-openapi` (`{ success: false, error: <ZodError> }`) statt als `{ error: string }`. Außerdem ist 400 in Swagger nicht dokumentiert. Es gibt keinen `defaultHook`.
+- **`GET /users` listet alle aktiven Benutzer** für jeden angemeldeten User. Das widerspricht der Regel „keine durchsuchbare Liste aller Benutzer“ der Freundes-Funktion. Das Frontend nutzt die Liste für die Assignee-Auswahl, deshalb ist sie unverändert.
+- **Unklare Meldung bei leeren PATCH-Bodies:** Die `refine`-Regeln („mindestens ein Feld“) haben keine eigene Meldung. Ein leerer Body liefert deshalb `details: [{ path: "", message: "Invalid input" }]`.
 - **Sensible Daten im Fehler-Log:** `reportDatabaseError` schreibt den ganzen `DrizzleQueryError` ins Log, inklusive der Query-Parameter. Bei fehlgeschlagenen Inserts oder Updates landen so Passwort-Hashes und Seiteninhalte in der Konsole.
 - **`projects.isReferencedProject`:** liegt noch lokal in `routes/projects.ts` statt in `db/errors.ts`. Die Funktion funktioniert, weil sie nur `code` prüft.
 - Mehrfach vorhandene Hilfsfunktionen und Schemas (`errorSchema`, `reportDatabaseError`, Username-/Passwort-Schemas) in den einzelnen Routendateien.

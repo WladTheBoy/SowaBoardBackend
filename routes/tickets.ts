@@ -10,6 +10,7 @@ import {
   projects,
   tickets,
 } from "../db/schema";
+import { validationErrorResponse } from "../validation";
 
 const ticketStatusSchema = z.enum(TICKET_STATUSES);
 const ticketPrioritySchema = z.enum(TICKET_PRIORITIES);
@@ -149,6 +150,7 @@ ticketsRoutes.openapi(
         description: "Ticket created",
         content: { "application/json": { schema: ticketSchema } },
       },
+      400: validationErrorResponse,
       404: {
         description: "Project not found",
         content: { "application/json": { schema: errorSchema } },
@@ -231,6 +233,7 @@ ticketsRoutes.openapi(
         description: "Ticket returned",
         content: { "application/json": { schema: ticketSchema } },
       },
+      400: validationErrorResponse,
       404: {
         description: "Ticket not found",
         content: { "application/json": { schema: errorSchema } },
@@ -291,6 +294,7 @@ ticketsRoutes.openapi(
         description: "Ticket updated",
         content: { "application/json": { schema: ticketSchema } },
       },
+      400: validationErrorResponse,
       404: {
         description: "Ticket or project not found",
         content: { "application/json": { schema: errorSchema } },
@@ -349,6 +353,7 @@ ticketsRoutes.openapi(
     request: { params: ticketIdParams },
     responses: {
       204: { description: "Ticket deleted" },
+      400: validationErrorResponse,
       404: {
         description: "Ticket not found",
         content: { "application/json": { schema: errorSchema } },

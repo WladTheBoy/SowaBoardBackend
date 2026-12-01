@@ -9,6 +9,7 @@ import {
 import { db } from "../db";
 import { isUsernameConflict } from "../db/errors";
 import { USER_ROLES, users } from "../db/schema";
+import { validationErrorResponse } from "../validation";
 
 const usernameSchema = z.string().trim().min(3).max(50);
 const passwordSchema = z.string().min(8).max(128);
@@ -51,6 +52,7 @@ authRoutes.openapi(
         description: "User registered and access token issued",
         content: { "application/json": { schema: authResponseSchema } },
       },
+      400: validationErrorResponse,
       409: {
         description: "Username already exists",
         content: { "application/json": { schema: errorSchema } },
@@ -110,6 +112,7 @@ authRoutes.openapi(
         description: "Login successful",
         content: { "application/json": { schema: authResponseSchema } },
       },
+      400: validationErrorResponse,
       401: {
         description: "Invalid username or password",
         content: { "application/json": { schema: errorSchema } },

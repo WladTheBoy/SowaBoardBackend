@@ -57,6 +57,13 @@
       "when": 1796043285686,
       "tag": "0007_robust_wallow",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796128035614,
+      "tag": "0008_woozy_toxin",
+      "breakpoints": true
     }
   ]
 }

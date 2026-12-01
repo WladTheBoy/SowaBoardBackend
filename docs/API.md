@@ -1,15 +1,25 @@
 # API-Übersicht
 
-_Zuletzt aktualisiert: 2026-11-30 – Globale Admin-Rolle_
+_Zuletzt aktualisiert: 2026-12-01 – Freundschaften und 1:1-Chats_
 
 Kurzüberblick über alle Endpunkte. Die verbindliche Detaildokumentation ist Swagger unter `GET /docs`, die Spezifikation liegt unter `GET /openapi.yaml`. Schema-Namen beziehen sich auf die Zod-Konstanten in der jeweiligen Routendatei.
 
 **Allgemein:**
 - Geschützte Endpunkte (JWT: ja) erwarten `Authorization: Bearer <token>`. Ohne gültiges Token kommt 401, wenn die Auth-Abfrage an der DB scheitert, kommt 503.
-- Fehlerantworten der Handler haben die Form `{ "error": string }` (`errorSchema`).
-- Ungültige Eingaben werden von Zod mit 400 abgewiesen. Das gilt für alle Endpunkte mit Body, Pfad- oder Query-Parametern. Dafür gibt es keinen eigenen `defaultHook`, die Antwort hat deshalb das Standardformat von `@hono/zod-openapi` (`{ success: false, error: <ZodError> }`) und nicht `errorSchema`. In Swagger ist 400 nicht dokumentiert.
+- Alle Fehlerantworten sind JSON und enthalten `error` als String (`errorSchema`).
+- **400 bei ungültigen Eingaben:** Das gilt für Body, Pfad- und Query-Parameter. Die Antwort hat dann das Format `validationErrorSchema`:
+  ```json
+  {
+    "error": "Invalid request",
+    "details": [{ "path": "password", "message": "Too small: expected string to have >=8 characters" }]
+  }
+  ```
+  `path` ist mit Punkten verbunden und leer, wenn sich der Fehler auf das ganze Objekt bezieht, etwa bei einem leeren PATCH-Body. In Swagger ist das bei allen Endpunkten mit Eingaben dokumentiert. Die Spalte „Statuscodes“ in den Tabellen unten nennt 400 nur, wenn es zusätzlich einen fachlichen 400-Fall gibt.
+- **Kaputtes JSON im Body:** `400 { "error": "Malformed JSON in request body" }`.
+- **Unbekannter Pfad:** `404 { "error": "Not found" }`.
+- **500:** Ein Datenbankfehler im Handler liefert 500 mit einer endpunktspezifischen Meldung, das ist bei allen DB-Endpunkten möglich. Unerwartete Fehler außerhalb der Handler liefern `500 { "error": "Internal server error" }`. Beides wird unten nicht extra aufgeführt.
+- Die Auth-Middleware läuft vor der Validierung. Ohne gültiges Token kommt deshalb 401, auch wenn der Body ungültig ist.
 - Alle IDs sind UUIDs.
-- Eine Datenbankfehler-Antwort (500) ist bei allen DB-Endpunkten möglich und wird unten nicht extra aufgeführt.
 
 ## Health (`index.ts`)
 
@@ -99,5 +109,64 @@ Seiten sind Projektdokumente mit optionaler Elternseite. Sie erben die Rechte ih
 
 - `pageCreateSchema`: `{ projectId, title?, content?, icon?, parentId?, order = 0 }`.
 - `pageSchema`: zusätzlich `id`, `createdById`, `updatedById`, `createdAt`, `updatedAt` (ISO-Datum).
-- Die Elternseite muss im selben Projekt liegen, sonst 404. Ein Zyklus in der Hierarchie ergibt 400. Seiten mit Unterseiten ergeben beim Löschen 409.
+- Die Elternseite muss im selben Projekt liegen, sonst 404. Ein Zyklus in der Hierarchie ergibt `400 { "error": "Parent page would create a cycle" }`, ohne `details`. 400 hat bei `PATCH /pages/{id}` also zwei Formen. Seiten mit Unterseiten ergeben beim Löschen 409.
 - Sortiert wird nach `order`, dann nach `createdAt`. Ersteller und Bearbeiter werden aus dem JWT gesetzt.
+
+## Friends (`routes/friends.ts`)
+
+Freundschaften wie bei Discord: Anfrage per exaktem Benutzernamen, der andere nimmt an. Es gibt keinen Endpunkt, der Benutzer per Teilstring sucht. Alle Endpunkte erfordern ein JWT.
+
+| Methode | Pfad                              | Zweck                                             | Request                                  | Response                  | Statuscodes             |
+| ------- | --------------------------------- | ------------------------------------------------- | ---------------------------------------- | ------------------------- | ----------------------- |
+| POST    | `/friends/requests`               | Anfrage senden                                    | `sendFriendRequestBody` (`{ username }`) | `sentFriendRequestSchema` | 200, 201, 400, 404, 409 |
+| GET     | `/friends/requests`               | Offene Anfragen, eingehend und ausgehend          | –                                        | `friendRequestListSchema` | 200                     |
+| POST    | `/friends/requests/{id}/accept`   | Anfrage annehmen (nur Empfänger)                  | `requestIdParams`                        | `friendSchema`            | 200, 403, 404, 409      |
+| POST    | `/friends/requests/{id}/decline`  | Ablehnen (Empfänger) oder zurückziehen (Absender) | `requestIdParams`                        | –                         | 204, 404, 409           |
+| GET     | `/friends`                        | Freunde, nach Benutzername sortiert               | –                                        | `friendSchema[]`          | 200                     |
+| DELETE  | `/friends/{userId}`               | Freundschaft entfernen                            | `friendUserIdParams`                     | –                         | 204, 404                |
+
+- `friendRequestSchema`: `{ id, user: { id, username }, createdAt }`. `user` ist immer das Gegenüber.
+- `sentFriendRequestSchema`: zusätzlich `status`, `pending` oder `accepted`.
+- `friendRequestListSchema`: `{ incoming: friendRequestSchema[], outgoing: friendRequestSchema[] }`, nur offene Anfragen, neueste zuerst.
+- `friendSchema`: `{ id, username, since }`. `id` ist die User-ID des Freundes, `since` der Zeitpunkt der Annahme.
+- **`POST /friends/requests`:**
+  - 201: neue Anfrage. Das gilt auch, wenn eine frühere Anfrage abgelehnt wurde.
+  - 200: Der andere hatte bereits eine offene Anfrage an mich gestellt. Sie wird direkt angenommen, `status: "accepted"`.
+  - 400: Anfrage an sich selbst (`{ error }` ohne `details`).
+  - 404: Benutzername unbekannt, Benutzer gelöscht oder blockiert.
+  - 409: `Friend request already sent` oder `Already friends`.
+- **Annehmen:** Der Absender bekommt 403, Unbeteiligte bekommen 404. Ist die Anfrage nicht mehr offen, kommt 409.
+- **Ablehnen:** Unbeteiligte bekommen 404, eine nicht mehr offene Anfrage ergibt 409.
+- **`DELETE /friends/{userId}`:** entfernt nur angenommene Freundschaften. Bestehende Chats bleiben lesbar, Senden ergibt danach 403.
+
+## Conversations (`routes/conversations.ts`)
+
+1:1-Chats zwischen Freunden. Jeder Endpunkt prüft die Mitgliedschaft. Nichtmitglieder bekommen 404, nicht 403. Alle Endpunkte erfordern ein JWT.
+
+| Methode | Pfad                           | Zweck                              | Request                                                     | Response               | Statuscodes             |
+| ------- | ------------------------------ | ---------------------------------- | ----------------------------------------------------------- | ---------------------- | ----------------------- |
+| POST    | `/conversations`               | Direktchat mit einem Freund öffnen | `createConversationBody` (`{ userId }`)                     | `conversationSchema`   | 200, 201, 400, 403      |
+| GET     | `/conversations`               | Eigene Chats                       | –                                                           | `conversationSchema[]` | 200                     |
+| GET     | `/conversations/{id}/messages` | Nachrichten, neueste zuerst        | `listMessagesQuery` (`before?`, `limit` 1–100, Standard 50) | `messagePageSchema`    | 200, 404                |
+| POST    | `/conversations/{id}/messages` | Nachricht senden                   | `sendMessageBody` (`{ body, clientMessageId }`)             | `messageSchema`        | 200, 201, 403, 404, 409 |
+| POST    | `/conversations/{id}/read`     | Als gelesen markieren              | `conversationIdParams`                                      | –                      | 204, 404                |
+
+- `messageSchema`: `{ id, conversationId, senderId, body, clientMessageId, createdAt }`.
+- `conversationSchema`: `{ id, type: "direct", partner: { id, username }, lastMessage: messageSchema | null, unreadCount }`.
+- `messagePageSchema`: `{ items: messageSchema[], nextCursor: string | null }`.
+- **`POST /conversations`:**
+  - 201: Chat neu angelegt. 200: bestehender Chat. Pro Paar gibt es nur einen Direktchat, auch bei gleichzeitigen Requests.
+  - 400: Chat mit sich selbst.
+  - 403: keine angenommene Freundschaft. Das gilt auch für unbekannte User-IDs.
+- **`GET /conversations`:** sortiert nach der letzten Nachricht, Chats ohne Nachricht am Ende. `unreadCount` zählt Nachrichten anderer Mitglieder nach dem eigenen `/read`-Zeitpunkt.
+- **Pagination:** `nextCursor` als `before` übergeben, um ältere Nachrichten zu laden. `null` heißt, es gibt keine älteren. Der Cursor ist opak und darf nicht zerlegt werden. Ein ungültiger Cursor ergibt 400.
+- **Senden:**
+  - `body` wird getrimmt, erlaubt sind 1 bis 4000 Zeichen. Leere Nachrichten ergeben 400.
+  - `clientMessageId` erzeugt der Client als UUID. Ein erneutes Senden mit derselben ID liefert die gespeicherte Nachricht mit 200, statt sie doppelt anzulegen. Wurde die ID schon in einem anderen Chat verwendet, kommt 409.
+  - 403: Die Freundschaft mit dem Partner besteht nicht mehr.
+
+## OpenAPI-Spec ins Frontend übernehmen
+
+1. Backend starten: `bun run dev`.
+2. Spec herunterladen: `http://localhost:3000/openapi.yaml` im Browser öffnen oder `curl -o openapi.yaml http://localhost:3000/openapi.yaml`.
+3. Datei im Frontend unter `openapi/openapi.yaml` ablegen und dort `bun run api:generate` ausführen.

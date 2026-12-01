@@ -2,6 +2,41 @@
 
 Chronologisches Protokoll aller Änderungen durch Claude. Neue Einträge kommen oben dazu.
 
+## 2026-12-01 – Freundschaften und 1:1-Chats
+
+**Typ:** feat
+**Zusammenfassung:** Benutzer senden sich Freundschaftsanfragen per exaktem Benutzernamen und chatten 1:1 nur mit angenommenen Freunden. Neu sind 11 Endpunkte unter `/friends` und `/conversations`, alle in OpenAPI und Swagger. Erstmals gibt es Tests (`bun test`, 21 Tests).
+**Geänderte Dateien:**
+- `db/schema.ts` – Enums `friendship_status`, `conversation_type`, Tabellen `friendships`, `conversations`, `conversation_members`, `messages`, Konstante `MESSAGE_BODY_MAX_LENGTH`
+- `drizzle/0008_woozy_toxin.sql`, `drizzle/meta/0008_snapshot.json`, `drizzle/meta/_journal.json` – Migration
+- `db/errors.ts` – `isUniqueViolation(error, constraintName)`, `isUsernameConflict` baut darauf auf
+- `routes/friends.ts` – neu, Anfragen, Annehmen, Ablehnen, Freundesliste, Entfernen
+- `routes/conversations.ts` – neu, Direktchat öffnen, Übersicht mit `lastMessage` und `unreadCount`, Nachrichten mit Cursor-Pagination, idempotentes Senden, Lesemarker
+- `index.ts` – beide Router eingehängt, Tags `Friends` und `Conversations`
+- `tests/helpers.ts`, `tests/friends.test.ts`, `tests/conversations.test.ts` – neu
+- `package.json` – Script `test`
+- `docs/PROJECT_STRUCTURE.md`, `docs/API.md` – aktualisiert, `docs/decisions/0002-direct-conversation-uniqueness.md` – neu
+  **Hinweise:**
+  - Die Migration 0008 ist auf die Entwicklungs-DB angewendet. Andere Umgebungen brauchen `bun run db:migrate`.
+  - Im Frontend `openapi/openapi.yaml` aktualisieren und `bun run api:generate` ausführen (siehe `API.md`, letzter Abschnitt).
+  - Die Tests laufen gegen die DB aus `.env` und löschen ihre Test-User am Ende hart.
+  - Offen: `GET /users` listet weiter alle Benutzer (siehe „Bekannte Probleme“). Der WebSocket für Live-Updates folgt als eigene Aufgabe.
+
+## 2026-11-30 – Einheitliches Fehlerformat (400, 404, 500)
+
+**Typ:** fix
+**Zusammenfassung:** Validierungsfehler kommen jetzt als `400 { error: "Invalid request", details: [{ path, message }] }` statt im ZodError-Standardformat und sind bei allen 19 Routen mit Eingaben in OpenAPI dokumentiert. Kaputtes JSON, unbekannte Pfade und unerwartete Fehler liefern ebenfalls JSON mit `error`.
+**Geänderte Dateien:**
+- `validation.ts` – neu, `validationHook`, `validationErrorSchema`, `validationErrorResponse`
+- `index.ts` – `defaultHook: validationHook`, `app.onError` (HTTPException wird zu `{ error }`, sonst 500), `app.notFound` (404)
+- `routes/auth.ts`, `routes/users.ts`, `routes/projects.ts`, `routes/tickets.ts`, `routes/pages.ts` – `400: validationErrorResponse` in allen Routen mit `request`, `PATCH /pages/{id}` mit Union aus beiden 400-Formen
+- `docs/PROJECT_STRUCTURE.md`, `docs/API.md` – aktualisiert
+  **Hinweise:**
+  - Das 400-Format hat sich geändert, `success` und das ZodError-Objekt entfallen. Das Frontend liest nur `error` und zeigt jetzt „Invalid request“ statt seines eigenen Fallback-Texts.
+  - Im Frontend `openapi/openapi.yaml` aktualisieren und `bun run api:generate` ausführen.
+  - Manuell mit curl getestet, alle 14 Fälle bestanden.
+  - Insgesamt 11 soft-gelöschte Test-User mit dem Präfix `test_claude_` in der DB.
+
 ## 2026-11-30 – Globale Admin-Rolle
 
 **Typ:** feat

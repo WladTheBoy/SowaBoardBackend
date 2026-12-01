@@ -1,11 +1,16 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
+  index,
   integer,
   pgTable,
   pgEnum,
+  primaryKey,
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
@@ -23,6 +28,16 @@ export const projectColorEnum = pgEnum("project_color", PROJECT_COLORS);
 export const USER_ROLES = ["admin", "user"] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 export const userRoleEnum = pgEnum("user_role", USER_ROLES);
+
+export const FRIENDSHIP_STATUSES = ["pending", "accepted", "declined", "blocked"] as const;
+export type FriendshipStatus = (typeof FRIENDSHIP_STATUSES)[number];
+export const friendshipStatusEnum = pgEnum("friendship_status", FRIENDSHIP_STATUSES);
+
+export const CONVERSATION_TYPES = ["direct"] as const;
+export type ConversationType = (typeof CONVERSATION_TYPES)[number];
+export const conversationTypeEnum = pgEnum("conversation_type", CONVERSATION_TYPES);
+
+export const MESSAGE_BODY_MAX_LENGTH = 4000;
 
 export const ticketStatuses = pgTable("ticket_statuses", {
   value: text("value").$type<TicketStatus>().primaryKey(),
@@ -92,3 +107,102 @@ export const tickets = pgTable("tickets", {
     .references(() => ticketStatuses.value),
   label: text("label").notNull(),
 });
+
+export const friendships = pgTable(
+  "friendships",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    requesterId: uuid("requester_id")
+      .notNull()
+      .references(() => users.id),
+    addresseeId: uuid("addressee_id")
+      .notNull()
+      .references(() => users.id),
+    status: friendshipStatusEnum("status").notNull().default("pending"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    respondedAt: timestamp("responded_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("friendships_pair_unique").on(
+      sql`least(${table.requesterId}, ${table.addresseeId})`,
+      sql`greatest(${table.requesterId}, ${table.addresseeId})`,
+    ),
+    index("friendships_addressee_id_idx").on(table.addresseeId),
+    check("friendships_not_self", sql`${table.requesterId} <> ${table.addresseeId}`),
+  ],
+);
+
+// direct_user_low_id/high_id hold the sorted member pair of a direct chat. The unique index
+// guarantees one direct conversation per pair, even under concurrent creation.
+export const conversations = pgTable(
+  "conversations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    type: conversationTypeEnum("type").notNull(),
+    directUserLowId: uuid("direct_user_low_id").references(() => users.id),
+    directUserHighId: uuid("direct_user_high_id").references(() => users.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    lastMessageAt: timestamp("last_message_at", { withTimezone: true, precision: 3 }),
+  },
+  (table) => [
+    uniqueIndex("conversations_direct_pair_unique").on(
+      table.directUserLowId,
+      table.directUserHighId,
+    ),
+    check(
+      "conversations_direct_pair_check",
+      sql`${table.type} <> 'direct' or (${table.directUserLowId} is not null and ${table.directUserHighId} is not null and ${table.directUserLowId} < ${table.directUserHighId})`,
+    ),
+  ],
+);
+
+export const conversationMembers = pgTable(
+  "conversation_members",
+  {
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    lastReadAt: timestamp("last_read_at", { withTimezone: true, precision: 3 }),
+    joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.conversationId, table.userId] }),
+    index("conversation_members_user_id_idx").on(table.userId),
+  ],
+);
+
+// Millisecond precision keeps created_at exactly representable as a JS Date,
+// which the pagination cursor relies on.
+export const messages = pgTable(
+  "messages",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => conversations.id),
+    senderId: uuid("sender_id")
+      .notNull()
+      .references(() => users.id),
+    body: text("body").notNull(),
+    clientMessageId: uuid("client_message_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 })
+      .notNull()
+      .defaultNow(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  },
+  (table) => [
+    index("messages_conversation_created_idx").on(
+      table.conversationId,
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
+    unique("messages_sender_client_message_unique").on(table.senderId, table.clientMessageId),
+    check(
+      "messages_body_length",
+      sql`char_length(${table.body}) between 1 and ${sql.raw(String(MESSAGE_BODY_MAX_LENGTH))}`,
+    ),
+  ],
+);
