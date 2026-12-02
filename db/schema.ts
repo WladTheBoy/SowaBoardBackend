@@ -29,7 +29,10 @@ export const USER_ROLES = ["admin", "user"] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 export const userRoleEnum = pgEnum("user_role", USER_ROLES);
 
-export const PROJECT_MEMBER_ROLES = ["owner", "member"] as const;
+export const DEFAULT_THEME_COLOR = "#f7f6f1";
+export const DEFAULT_ACCENT_COLOR = "#213b59";
+
+export const PROJECT_MEMBER_ROLES =["owner", "member"] as const;
 export type ProjectMemberRole = (typeof PROJECT_MEMBER_ROLES)[number];
 export const projectMemberRoleEnum = pgEnum("project_member_role", PROJECT_MEMBER_ROLES);
 
@@ -68,6 +71,8 @@ export const users = pgTable(
     password: text("password").notNull(),
     isDeleted: boolean("is_deleted").notNull().default(false),
     role: userRoleEnum("role").notNull().default("user"),
+    themeColor: text("theme_color").notNull().default(DEFAULT_THEME_COLOR),
+    accentColor: text("accent_color").notNull().default(DEFAULT_ACCENT_COLOR),
   },
   (table) => [
     unique("users_username_unique").on(table.username),

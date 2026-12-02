@@ -1,6 +1,6 @@
 # API-Übersicht
 
-_Zuletzt aktualisiert: 2026-12-02 – Projekt-Einladungen und Mitgliederverwaltung_
+_Zuletzt aktualisiert: 2026-12-02 – Theme- und Akzentfarbe pro User_
 
 Kurzüberblick über alle Endpunkte. Die verbindliche Detaildokumentation ist Swagger unter `GET /docs`, die Spezifikation liegt unter `GET /openapi.yaml`. Schema-Namen beziehen sich auf die Zod-Konstanten in der jeweiligen Routendatei.
 
@@ -36,9 +36,9 @@ Kurzüberblick über alle Endpunkte. Die verbindliche Detaildokumentation ist Sw
 | ------- | ---------------- | -------------------------------------- | ---------------------------------------- | -------------------- | ---- | ------------- |
 | POST    | `/auth/register` | Account anlegen, Token direkt erhalten | `{ username, email, password }` (`usernameSchema`, `emailSchema`, `passwordSchema`) | `authResponseSchema` | nein | 201, 409      |
 | POST    | `/auth/login`    | Anmelden                               | `{ username, password }`                 | `authResponseSchema` | nein | 200, 401      |
-| GET     | `/auth/me`       | Eigenen Account abrufen                | –                                        | `userSchema` (`id`, `username`, `email`, `role`) | ja   | 200, 401, 503 |
+| GET     | `/auth/me`       | Eigenen Account abrufen                | –                                        | `userSchema` (`id`, `username`, `email`, `role`, `themeColor`, `accentColor`) | ja   | 200, 401, 503 |
 
-`authResponseSchema`: `{ accessToken, tokenType: "Bearer", expiresIn, user: { id, username, email, role } }`. Das Token ist 3600 Sekunden gültig. `role` ist `admin` oder `user`, die Registrierung legt immer `user` an.
+`authResponseSchema`: `{ accessToken, tokenType: "Bearer", expiresIn, user: { id, username, email, role, themeColor, accentColor } }`. Das Token ist 3600 Sekunden gültig. `role` ist `admin` oder `user`, die Registrierung legt immer `user` an.
 
 - **E-Mail:** Pflichtfeld bei der Registrierung. Sie wird getrimmt und kleingeschrieben gespeichert, max. 254 Zeichen. Eine ungültige Adresse ergibt 400. Ist die Adresse vergeben, kommt `409 Email already exists`, auch bei anderer Groß-/Kleinschreibung.
 - `email` ist `null` bei Accounts, die vor der Einführung der E-Mail angelegt wurden.
@@ -53,10 +53,12 @@ User-Verwaltung mit globaler Rolle (`admin` / `user`). Gelöschte User (`isDelet
 | POST    | `/users`      | User anlegen                         | nur Admin                 | `{ username, email, password, role? }`, `role` Standard `user` | `userSchema` | 201, 403, 409      |
 | GET     | `/users`      | Aktive User auflisten                | alle angemeldeten         | –                                                    | `userSchema[]` | 200                |
 | GET     | `/users/{id}` | User abrufen                         | alle angemeldeten         | `userIdParams`                                       | `userSchema`   | 200, 404           |
-| PATCH   | `/users/{id}` | Username, E-Mail, Passwort und/oder Rolle ändern | eigener Account oder Admin, `role` nur Admin | `{ username?, email?, password?, role? }`, mindestens ein Feld | `userSchema` | 200, 403, 404, 409 |
+| PATCH   | `/users/{id}` | Username, E-Mail, Passwort, Rolle und/oder Farben ändern | eigener Account oder Admin, `role` nur Admin | `{ username?, email?, password?, role?, themeColor?, accentColor? }`, mindestens ein Feld | `userSchema` | 200, 403, 404, 409 |
 | DELETE  | `/users/{id}` | Account soft-löschen (`is_deleted`)  | eigener Account oder Admin | `userIdParams`                                      | –              | 204, 403, 404, 409 |
 
-`userSchema` (Users): `{ id, username, email, role, isDeleted }`. Alle Endpunkte erfordern ein JWT.
+`userSchema` (Users): `{ id, username, email, role, isDeleted, themeColor, accentColor }`. Alle Endpunkte erfordern ein JWT.
+
+- **Farben:** `themeColor` ist die Hintergrundfarbe, `accentColor` die Akzentfarbe. Beide sind Hex-Strings im Format `#rrggbb` (`hexColorSchema`). Eingaben werden getrimmt und in Kleinbuchstaben gespeichert, andere Formate (Kurzform `#fff`, ohne `#`, mit Alpha, Farbnamen) ergeben 400. Standard für neue und bestehende User: `themeColor` `#f7f6f1`, `accentColor` `#213b59`. `POST /users` und `POST /auth/register` nehmen keine Farben entgegen, geändert wird per `PATCH`. Die Farben sind für alle angemeldeten User sichtbar, auch bei fremden Usern.
 
 - **Sichtbarkeit der E-Mail:** Die E-Mail steht nur beim eigenen Account oder wenn ein Admin anfragt in der Antwort. Bei fremden Usern ist `email` in `GET /users` und `GET /users/{id}` immer `null`.
 

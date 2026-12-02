@@ -20,6 +20,8 @@ const userSchema = z.object({
     ),
   role: roleSchema,
   isDeleted: z.boolean(),
+  themeColor: z.string().describe("Background color as #rrggbb"),
+  accentColor: z.string().describe("Accent color as #rrggbb"),
 });
 
 export const userSummarySchema = z.object({
@@ -36,6 +38,12 @@ export const emailSchema = z
   .pipe(z.email())
   .openapi({ format: "email", description: "Stored lowercase" });
 export const passwordSchema = z.string().min(8).max(128);
+export const hexColorSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^#[0-9a-f]{6}$/, "Must be a hex color like #1a2b3c")
+  .openapi({ example: "#213b59", description: "Hex color as #rrggbb, stored lowercase" });
 const userIdParams = z.object({ id: z.uuid() });
 
 const userFields = {
@@ -44,6 +52,8 @@ const userFields = {
   email: users.email,
   role: users.role,
   isDeleted: users.isDeleted,
+  themeColor: users.themeColor,
+  accentColor: users.accentColor,
 };
 
 type AuthenticatedUser = AuthEnv["Variables"]["authenticatedUser"];
@@ -237,13 +247,17 @@ usersRoutes.openapi(
                 email: emailSchema.optional(),
                 password: passwordSchema.optional(),
                 role: roleSchema.optional(),
+                themeColor: hexColorSchema.optional(),
+                accentColor: hexColorSchema.optional(),
               })
               .refine(
                 (body) =>
                   body.username !== undefined ||
                   body.email !== undefined ||
                   body.password !== undefined ||
-                  body.role !== undefined,
+                  body.role !== undefined ||
+                  body.themeColor !== undefined ||
+                  body.accentColor !== undefined,
               ),
           },
         },
@@ -290,14 +304,22 @@ usersRoutes.openapi(
     }
 
     try {
-      const changes: { username?: string; email?: string; password?: string; role?: UserRole } =
-        {};
+      const changes: {
+        username?: string;
+        email?: string;
+        password?: string;
+        role?: UserRole;
+        themeColor?: string;
+        accentColor?: string;
+      } = {};
       if (body.username !== undefined) changes.username = body.username;
       if (body.email !== undefined) changes.email = body.email;
       if (body.password !== undefined) {
         changes.password = await Bun.password.hash(body.password);
       }
       if (body.role !== undefined) changes.role = body.role;
+      if (body.themeColor !== undefined) changes.themeColor = body.themeColor;
+      if (body.accentColor !== undefined) changes.accentColor = body.accentColor;
 
       const [user] = await db
         .update(users)

@@ -85,6 +85,13 @@
       "when": 1796214922011,
       "tag": "0011_common_zarda",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796226788339,
+      "tag": "0012_open_nebula",
+      "breakpoints": true
     }
   ]
 }

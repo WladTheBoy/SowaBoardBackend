@@ -1,6 +1,6 @@
 # Projektstruktur
 
-_Zuletzt aktualisiert: 2026-12-02 – Keine sensiblen Daten im Fehler-Log_
+_Zuletzt aktualisiert: 2026-12-02 – Theme- und Akzentfarbe pro User_
 
 ## Überblick
 
@@ -36,9 +36,10 @@ SowaBoardBackend/
 │   ├── errors.test.ts    # Tests für describeDatabaseError (keine Parameterwerte im Log)
 │   ├── projects.test.ts  # Tests für Projektmitgliedschaft, Owner-/Member-Rechte, geteilte Tickets und Pages
 │   ├── projectInvitations.test.ts # Tests für Einladungen, Mitgliederliste, Entfernen und Verlassen
+│   ├── users.test.ts     # Tests für Theme- und Akzentfarbe (Standardwerte, PATCH, Validierung, Rechte)
 │   ├── friends.test.ts   # Tests für /friends
 │   └── conversations.test.ts # Tests für /conversations
-├── drizzle/              # Generierte SQL-Migrationen 0000–0011 + meta/ (Snapshots, Journal)
+├── drizzle/              # Generierte SQL-Migrationen 0000–0012 + meta/ (Snapshots, Journal)
 ├── drizzle.config.ts     # drizzle-kit-Konfiguration (Schema, Ausgabeordner, DATABASE_URL)
 ├── docs/                 # Projektdokumentation für Claude und Entwickler (inkl. decisions/ für ADRs)
 ├── .env.example          # Vorlage für Umgebungsvariablen
@@ -84,7 +85,7 @@ PostgreSQL über `postgres` (postgres.js) und `drizzle-orm/postgres-js`. Das Sch
 
 | Tabelle             | Zweck / wichtige Spalten                                                                                     | Beziehungen                                         |
 | ------------------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------- |
-| `users`             | `id` (uuid), `username` (unique `users_username_unique`), `email` (nullable, kleingeschrieben, Unique-Index `users_email_unique` auf `lower(email)`), `password` (Bun-Hash), `is_deleted` (Soft-Delete), `role` (pg-Enum `user_role`: `admin`/`user`, Standard `user`) | –                                                   |
+| `users`             | `id` (uuid), `username` (unique `users_username_unique`), `email` (nullable, kleingeschrieben, Unique-Index `users_email_unique` auf `lower(email)`), `password` (Bun-Hash), `is_deleted` (Soft-Delete), `role` (pg-Enum `user_role`: `admin`/`user`, Standard `user`), `theme_color` (Hex `#rrggbb`, Hintergrund, Standard `#f7f6f1`), `accent_color` (Hex `#rrggbb`, Standard `#213b59`) | –                                                   |
 | `projects`          | `id` (uuid), `name`, `color` (pg-Enum `project_color`)                                                      | Mitglieder über `project_members`                   |
 | `project_members`   | PK `(project_id, user_id)`, `role` (pg-Enum `project_member_role`: `owner`/`member`, Standard `member`), `joined_at`. Index `project_members_user_id_idx`, partieller Unique-Index `project_members_single_owner` (höchstens ein Owner pro Projekt) | `project_id` -> `projects.id`, `user_id` -> `users.id` |
 | `project_invitations` | `id`, `project_id`, `inviter_id`, `invitee_id`, `status` (pg-Enum `project_invitation_status`: `pending`/`accepted`/`declined`), `created_at`, `responded_at`. Partieller Unique-Index `project_invitations_pending_unique` auf `(project_id, invitee_id)` bei `pending`, Index auf `invitee_id`, Check `project_invitations_not_self` | `project_id` -> `projects.id`, `inviter_id`/`invitee_id` -> `users.id` |
@@ -118,6 +119,7 @@ Migrationen:
 | `0009_colossal_miracleman.sql`| `users.email` (nullable), Unique-Index `users_email_unique` auf `lower(email)` |
 | `0010_lean_big_bertha.sql`    | Enum `project_member_role`, Tabelle `project_members`, Übernahme von `projects.user_id` als `owner` (manuell ergänztes `INSERT ... SELECT`), danach `projects.user_id` entfernt |
 | `0011_common_zarda.sql`       | Enum `project_invitation_status`, Tabelle `project_invitations`                |
+| `0012_open_nebula.sql`        | `users.theme_color`, `users.accent_color` (Text, NOT NULL, mit Standardfarben) |
 
 ### Zugriffsmodell
 
@@ -141,6 +143,7 @@ Migrationen:
   - Admins haben keine Sonderrechte bei Projekten, sie brauchen dort eine Mitgliedschaft wie jeder andere User.
   - Lesen (`GET /users`, `GET /users/{id}`) ist für alle angemeldeten User erlaubt. Das Frontend nutzt die Liste für die Auswahl der Assignees.
   - **E-Mail:** Pflicht bei `/auth/register` und `POST /users`, änderbar per `PATCH`. Fremde E-Mails sieht nur ein Admin. Für alle anderen ist `email` bei fremden Usern `null` (`hideForeignEmail`, gleiche Regel wie `canManageUser`). Altaccounts ohne E-Mail haben `null`. Login läuft weiter nur über den Username. Eine Bestätigung per Mail gibt es nicht.
+  - **Farben:** `themeColor` und `accentColor` sind Teil jedes User-Objekts, auch in `/auth/*` und im `authenticatedUser` der Middleware. Änderbar per `PATCH /users/{id}` mit den üblichen Rechten, validiert über `hexColorSchema` (exportiert aus `routes/users.ts`). Die Standardwerte stehen als `DEFAULT_THEME_COLOR` und `DEFAULT_ACCENT_COLOR` in `db/schema.ts`. Die DB prüft das Format nicht, nur die API.
   - `POST /users` ist nur für Admins erlaubt. Die öffentliche Registrierung (`/auth/register`) legt immer `user` an.
   - `PATCH` und `DELETE /users/{id}`: für den eigenen Account oder als Admin (`canManageUser` in `routes/users.ts`), sonst 403. Das Feld `role` dürfen nur Admins setzen.
   - Ein Admin kann weder seine eigene Rolle ändern noch seinen eigenen Account löschen (409). Admins werden nur von anderen Admins herabgestuft oder gelöscht, so bleibt immer mindestens ein Admin übrig.

@@ -7,7 +7,14 @@ import { users, type UserRole } from "./db/schema";
 
 export type AuthEnv = {
   Variables: JwtVariables & {
-    authenticatedUser: { id: string; username: string; email: string | null; role: UserRole };
+    authenticatedUser: {
+      id: string;
+      username: string;
+      email: string | null;
+      role: UserRole;
+      themeColor: string;
+      accentColor: string;
+    };
   };
 };
 
@@ -67,7 +74,14 @@ export const authMiddleware = createMiddleware<AuthEnv>(async (c, next) => {
 
   try {
     const [user] = await db
-      .select({ id: users.id, username: users.username, email: users.email, role: users.role })
+      .select({
+        id: users.id,
+        username: users.username,
+        email: users.email,
+        role: users.role,
+        themeColor: users.themeColor,
+        accentColor: users.accentColor,
+      })
       .from(users)
       .where(and(eq(users.id, subject), eq(users.isDeleted, false)))
       .limit(1);

@@ -2,6 +2,19 @@
 
 Chronologisches Protokoll aller Änderungen durch Claude. Neue Einträge kommen oben dazu.
 
+## 2026-12-02 – Theme- und Akzentfarbe pro User
+
+**Typ:** feat
+**Zusammenfassung:** Jeder User hat `themeColor` (Hintergrund, Standard `#f7f6f1`) und `accentColor` (Standard `#213b59`) als Hex-Strings. Die Felder stehen in allen User-Antworten und `/auth/me` und lassen sich per `PATCH /users/{id}` ändern (eigener Account oder Admin).
+**Geänderte Dateien:**
+- `db/schema.ts` – Spalten `theme_color`, `accent_color`, Konstanten `DEFAULT_THEME_COLOR`, `DEFAULT_ACCENT_COLOR`
+- `drizzle/0012_open_nebula.sql` – neu, zwei `ADD COLUMN` mit Default
+- `routes/users.ts` – `hexColorSchema`, `userSchema`, `userFields`, `PATCH`-Body
+- `routes/auth.ts`, `auth.ts` – Felder in Register, Login, `/auth/me` und `authenticatedUser`
+- `tests/users.test.ts` – neu (6 Tests)
+- `docs/PROJECT_STRUCTURE.md`, `docs/API.md` – nachgetragen
+  **Hinweise:** Abwärtskompatibel, nur neue Felder in den Antworten. Das Frontend muss die OpenAPI-Spec neu laden und `bun run api:generate` ausführen. Die Migration muss auf jeder Umgebung per `bun run db:migrate` angewendet werden.
+
 ## 2026-12-02 – Keine sensiblen Daten im Fehler-Log
 
 **Typ:** fix

@@ -18,6 +18,8 @@ const userSchema = z.object({
   username: z.string(),
   email: z.email().nullable().describe("Null for accounts created before email was required"),
   role: z.enum(USER_ROLES),
+  themeColor: z.string().describe("Background color as #rrggbb"),
+  accentColor: z.string().describe("Accent color as #rrggbb"),
 });
 
 const userFields = {
@@ -25,6 +27,8 @@ const userFields = {
   username: users.username,
   email: users.email,
   role: users.role,
+  themeColor: users.themeColor,
+  accentColor: users.accentColor,
 };
 const authResponseSchema = z.object({
   accessToken: z.string(),
@@ -154,7 +158,14 @@ authRoutes.openapi(
           accessToken,
           tokenType: "Bearer" as const,
           expiresIn: accessTokenLifetimeSeconds,
-          user: { id: user.id, username: user.username, email: user.email, role: user.role },
+          user: {
+            id: user.id,
+            username: user.username,
+            email: user.email,
+            role: user.role,
+            themeColor: user.themeColor,
+            accentColor: user.accentColor,
+          },
         },
         200,
       );
