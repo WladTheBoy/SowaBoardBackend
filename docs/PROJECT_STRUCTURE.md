@@ -1,6 +1,6 @@
 # Projektstruktur
 
-_Zuletzt aktualisiert: 2026-12-02 – Projekt-Einladungen und Mitgliederverwaltung_
+_Zuletzt aktualisiert: 2026-12-02 – Auth-Middleware nur einmal pro Request_
 
 ## Überblick
 
@@ -74,6 +74,7 @@ Nicht Teil dieses Repositorys. Das Frontend liegt in `../SowaBoard` (Electron, R
 - `authMiddleware` prüft das Token und ob `sub` eine UUID ist. Danach lädt sie den User aus der DB, gelöschte User werden abgewiesen. Ergebnis: `c.get("authenticatedUser")` mit `{ id, username, email, role }`. Die Rolle steht nicht im JWT, sie wird bei jeder Anfrage aus der DB gelesen. Rollenänderungen wirken dadurch sofort, ohne neues Token.
 - Fehler: 401 bei ungültigem Token oder unbekanntem User, 503 wenn die DB-Abfrage scheitert.
 - Die Middleware wird pro Router über `router.use("/pfad", authMiddleware)` und `router.use("/pfad/*", authMiddleware)` eingebunden.
+- **Mehrfache Registrierungen:** Hono führt die eingehängten Router zu einer Routenliste zusammen, und `/pfad/*` passt auch auf `/pfad`. Auf einen Request können deshalb mehrere Registrierungen passen, bei `/projects/{id}/members` zum Beispiel drei. `authMiddleware` prüft zuerst, ob `authenticatedUser` schon gesetzt ist, und ruft dann direkt `next()` auf. JWT-Prüfung und User-Abfrage laufen so pro Request nur einmal. Voraussetzung: Nur `authMiddleware` setzt `authenticatedUser`.
 
 ### Datenbank / Persistenz
 
@@ -201,6 +202,5 @@ Vorlage: `.env.example`. `.env` steht in `.gitignore`.
 - **Sensible Daten im Fehler-Log:** `reportDatabaseError` schreibt den ganzen `DrizzleQueryError` ins Log, inklusive der Query-Parameter. Bei fehlgeschlagenen Inserts oder Updates landen so Passwort-Hashes und Seiteninhalte in der Konsole.
 - **`projects.isReferencedProject`:** liegt noch lokal in `routes/projects.ts` statt in `db/errors.ts`. Die Funktion funktioniert, weil sie nur `code` prüft.
 - Mehrfach vorhandene Hilfsfunktionen und Schemas (`errorSchema`, `reportDatabaseError`, Username-/E-Mail-/Passwort-Schemas) in den einzelnen Routendateien. Dazu gehört auch `joinedProjectSchema` in `routes/projectInvitations.ts`, eine Kopie von `projectSchema` aus `routes/projects.ts`.
-- **Doppelte Auth-Abfrage unter `/projects/*`:** Hono führt die Router zusammen, deshalb greift `authMiddleware` aus `projectsRoutes` auch für `/projects/{id}/members` und `/projects/{id}/invitations`. Diese Router registrieren die Middleware zusätzlich selbst, also wird der User pro Request zweimal geladen. Abhilfe: In `authMiddleware` einen schon gesetzten `authenticatedUser` übernehmen.
 - Die Prüfung auf Unterseiten und das Löschen einer Page laufen nicht in einer Transaktion.
 - **Rollenprüfung nicht atomar:** `PATCH /projects/{id}`, `DELETE /projects/{id}`, das Einladen und das Entfernen von Mitgliedern prüfen die Rolle mit `getProjectRole` und schreiben danach in einer eigenen Abfrage. Ein Mitglied, das genau in diesem Moment entfernt wird, kann so noch einen PATCH durchbringen. Die Folgen sind gering. Sauberer wäre die Prüfung in derselben Transaktion oder in der `where`-Klausel.

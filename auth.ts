@@ -42,6 +42,12 @@ export function createAccessToken(user: { id: string; username: string }): Promi
 }
 
 export const authMiddleware = createMiddleware<AuthEnv>(async (c, next) => {
+  // Mounted routers are merged into one route list, so several registrations can match the
+  // same request (e.g. "/projects/*" and "/projects/:id/members"). Authenticate only once.
+  if (c.get("authenticatedUser") !== undefined) {
+    return next();
+  }
+
   try {
     await verifyJwt(c, async () => {});
   } catch {

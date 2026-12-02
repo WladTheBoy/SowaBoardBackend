@@ -2,6 +2,15 @@
 
 Chronologisches Protokoll aller Änderungen durch Claude. Neue Einträge kommen oben dazu.
 
+## 2026-12-02 – Auth-Middleware nur einmal pro Request
+
+**Typ:** perf
+**Zusammenfassung:** `authMiddleware` lief bei jedem geschützten Request mehrfach, weil `/pfad` und `/pfad/*` beide passen und Router übergreifend zusammengeführt werden (bei `/projects/{id}/members` dreimal, sonst meist zweimal). Jetzt überspringt sie sich, wenn `authenticatedUser` schon gesetzt ist. Gemessen bei `GET /projects/{id}/members`: vorher 3 User-Abfragen pro Request, nachher 1.
+**Geänderte Dateien:**
+- `auth.ts` – Guard Clause am Anfang von `authMiddleware`
+- `docs/PROJECT_STRUCTURE.md` – Abschnitt Authentifizierung ergänzt, Punkt unter Bekannte Probleme entfernt
+  **Hinweise:** Keine API-Änderung, das Frontend muss nichts tun.
+
 ## 2026-12-02 – Projekt-Einladungen und Mitgliederverwaltung
 
 **Typ:** feat
