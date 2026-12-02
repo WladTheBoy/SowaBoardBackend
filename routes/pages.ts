@@ -4,6 +4,7 @@ import { authMiddleware, type AuthEnv } from "../auth";
 import { db } from "../db";
 import { getProjectRole, isProjectMember } from "../db/projectAccess";
 import { pages } from "../db/schema";
+import { createDatabaseErrorReporter, errorSchema } from "../responses";
 import { validationErrorResponse, validationErrorSchema } from "../validation";
 
 const pageSchema = z.object({
@@ -41,7 +42,6 @@ const pageUpdateSchema = z
 
 const pageIdParams = z.object({ id: z.uuid() });
 const listPagesQuery = z.object({ projectId: z.uuid().optional() });
-const errorSchema = z.object({ error: z.string() });
 
 const pageFields = {
   id: pages.id,
@@ -57,9 +57,7 @@ const pageFields = {
   updatedAt: pages.updatedAt,
 };
 
-function reportDatabaseError(operation: string, error: unknown): void {
-  console.error(`Page ${operation} failed:`, error);
-}
+const reportDatabaseError = createDatabaseErrorReporter("Page");
 
 async function parentBelongsToProject(
   parentId: string,

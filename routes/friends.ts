@@ -4,12 +4,9 @@ import { authMiddleware, type AuthEnv } from "../auth";
 import { db } from "../db";
 import { isUniqueViolation } from "../db/errors";
 import { friendships, users } from "../db/schema";
+import { createDatabaseErrorReporter, errorSchema } from "../responses";
 import { validationErrorResponse, validationErrorSchema } from "../validation";
-
-const userSummarySchema = z.object({
-  id: z.uuid(),
-  username: z.string(),
-});
+import { userSummarySchema } from "./users";
 
 const friendRequestSchema = z.object({
   id: z.uuid(),
@@ -40,7 +37,6 @@ const sendFriendRequestBody = z.object({
 
 const requestIdParams = z.object({ id: z.uuid() });
 const friendUserIdParams = z.object({ userId: z.uuid() });
-const errorSchema = z.object({ error: z.string() });
 
 type FriendRequest = z.infer<typeof friendRequestSchema>;
 type SentFriendRequest = z.infer<typeof sentFriendRequestSchema>;
@@ -49,9 +45,7 @@ type SendResult =
   | { kind: "created" | "accepted"; request: SentFriendRequest }
   | { kind: "notFound" | "self" | "alreadyFriends" | "alreadySent" };
 
-function reportDatabaseError(operation: string, error: unknown): void {
-  console.error(`Friend ${operation} failed:`, error);
-}
+const reportDatabaseError = createDatabaseErrorReporter("Friend");
 
 function pairCondition(userId: string, otherId: string): SQL | undefined {
   return or(

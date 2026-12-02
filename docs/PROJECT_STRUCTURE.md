@@ -1,6 +1,6 @@
 # Projektstruktur
 
-_Zuletzt aktualisiert: 2026-12-02 – Gemeinsames Projekt-Schema_
+_Zuletzt aktualisiert: 2026-12-02 – Keine sensiblen Daten im Fehler-Log_
 
 ## Überblick
 
@@ -13,10 +13,11 @@ SowaBoardBackend/
 ├── index.ts              # App-Einstieg: CORS, defaultHook, onError/notFound, Health-Routen, Router-Mounting, OpenAPI/Swagger, Bun-Server-Export
 ├── auth.ts               # JWT-Secret-Prüfung, Token-Erzeugung, authMiddleware, AuthEnv-Typ
 ├── validation.ts         # Format der Validierungsfehler: validationHook, validationErrorSchema, validationErrorResponse
+├── responses.ts          # Gemeinsames Fehlerformat (errorSchema) und Logging von DB-Fehlern (createDatabaseErrorReporter)
 ├── db.ts                 # postgres-Client + Drizzle-Instanz (db)
 ├── db/
 │   ├── schema.ts         # Drizzle-Tabellen, Enums, Konstanten (Status, Prioritäten, Farben, User- und Projektrollen, Freundschafts-, Einladungs- und Chat-Typen)
-│   ├── errors.ts         # Erkennung von Postgres-Fehlern (isUniqueViolation, isUsernameConflict, isEmailConflict)
+│   ├── errors.ts         # Erkennung von Postgres-Fehlern (isUniqueViolation, isForeignKeyViolation, isUsernameConflict, isEmailConflict), sicheres Logging (describeDatabaseError)
 │   ├── friendships.ts    # areFriends (angenommene Freundschaft, anderer User nicht gelöscht)
 │   └── projectAccess.ts  # Mitgliedschaftsprüfung für Projekte (isProjectMember, getProjectRole)
 ├── routes/
@@ -32,6 +33,7 @@ SowaBoardBackend/
 ├── tests/
 │   ├── helpers.ts        # request() über server.fetch, Test-User (mit E-Mail) anlegen, Freundschaft herstellen, einladen und annehmen (inviteAndAccept), Aufräumen
 │   ├── auth.test.ts      # Tests für E-Mail bei Registrierung, Eindeutigkeit und Sichtbarkeit
+│   ├── errors.test.ts    # Tests für describeDatabaseError (keine Parameterwerte im Log)
 │   ├── projects.test.ts  # Tests für Projektmitgliedschaft, Owner-/Member-Rechte, geteilte Tickets und Pages
 │   ├── projectInvitations.test.ts # Tests für Einladungen, Mitgliederliste, Entfernen und Verlassen
 │   ├── friends.test.ts   # Tests für /friends
@@ -61,9 +63,9 @@ Nicht Teil dieses Repositorys. Das Frontend liegt in `../SowaBoard` (Electron, R
 - **Routen-Struktur:** Jede Datei in `routes/` exportiert eine eigene `OpenAPIHono<AuthEnv>`-Instanz (`usersRoutes`, `authRoutes`, `pagesRoutes`, `projectsRoutes`, `projectMembersRoutes`, `projectInvitationsRoutes`, `ticketsRoutes`, `friendsRoutes`, `conversationsRoutes`). `index.ts` hängt alle unter `/` ein. Die Pfade stehen vollständig in den Routendateien.
 - **Fehlerbehandlung (`index.ts`):**
   - Das Haupt-App wird mit `defaultHook: validationHook` erzeugt. Die eingehängten Router erben den Hook, weil `@hono/zod-openapi` ihn zur Laufzeit in den Eltern-Apps sucht. Die Router brauchen deshalb keinen eigenen Hook.
-  - `app.onError`: Eine `HTTPException`, zum Beispiel bei kaputtem JSON, wird zu `{ error }` mit ihrem Status. Alles andere wird geloggt und als `500 { error: "Internal server error" }` beantwortet.
+  - `app.onError`: Eine `HTTPException`, zum Beispiel bei kaputtem JSON, wird zu `{ error }` mit ihrem Status. Alles andere wird gefiltert über `describeDatabaseError` geloggt und als `500 { error: "Internal server error" }` beantwortet.
   - `app.notFound` liefert `404 { error: "Not found" }`.
-- **Zod-Schemas (Ort):** Direkt in der jeweiligen Routendatei, oben definiert (z. B. `ticketInputSchema`, `pageCreateSchema`). Es gibt keine gemeinsame Schema-Datei. Braucht eine andere Routendatei das Schema einer Ressource, wird es aus deren Routendatei exportiert und importiert, nicht kopiert (Beispiel: `projectSchema` aus `routes/projects.ts` in `projectInvitations.ts` und `projectMembers.ts`). Erlaubte Werte für Status, Prioritäten und Farben kommen als `as const`-Arrays aus `db/schema.ts`.
+- **Zod-Schemas (Ort):** Direkt in der jeweiligen Routendatei, oben definiert (z. B. `ticketInputSchema`, `pageCreateSchema`). Es gibt keine gemeinsame Schema-Datei. Braucht eine andere Routendatei das Schema einer Ressource, wird es aus deren Routendatei exportiert und importiert, nicht kopiert (Beispiele: `projectSchema` aus `routes/projects.ts`; `usernameSchema`, `emailSchema`, `passwordSchema` und `userSummarySchema` aus `routes/users.ts`). `routes/users.ts` und `routes/projects.ts` importieren selbst keine anderen Routendateien, damit keine Zirkelimporte entstehen. Erlaubte Werte für Status, Prioritäten und Farben kommen als `as const`-Arrays aus `db/schema.ts`.
 - **OpenAPI / Swagger:** OpenAPI 3.1, erzeugt über `app.getOpenAPI31Document`. Die Spezifikation liegt unter `GET /openapi.yaml` (als YAML-Download), die Swagger-UI unter `GET /docs`. Das Security-Schema `BearerAuth` ist in `index.ts` registriert.
 - **Öffentliche Routen:** `/`, `/health/db`, `/docs`, `/openapi.yaml`, `/auth/register`, `/auth/login`. Alle anderen Routen erfordern ein JWT.
 
@@ -181,8 +183,15 @@ Vorlage: `.env.example`. `.env` steht in `.gitignore`.
 
 - **Aufbau einer Route:** `router.openapi(createRoute({ method, path, summary, tags, security, request, responses }), handler)`. Jede mögliche Antwort, auch 404, 409 und 500, wird in `responses` mit Schema dokumentiert. Geschützte Routen setzen `security: [{ BearerAuth: [] }]`.
 - **Handler:** holen Eingaben über `c.req.valid("json" | "param" | "query")`. Die DB-Logik steht in `try/catch`. Im `catch` werden bekannte Postgres-Fehlercodes ausgewertet (`23505` unique, `23503` FK), sonst gibt es `reportDatabaseError(operation, error)` und 500 mit `{ error: string }`.
-- **Postgres-Fehler erkennen:** Drizzle verpackt Treiberfehler in `DrizzleQueryError`. Der eigentliche `PostgresError` steckt in der `cause`-Kette, die deshalb durchlaufen werden muss. postgres.js nennt das Feld für den Constraint `constraint_name`, nicht `constraint`. Gemeinsame Prüfungen gehören nach `db/errors.ts` (bisher `isUsernameConflict`, `isEmailConflict`).
-- **Fehlerformat:** immer `{ error: "<englische Meldung>" }`. Jede Routendatei hat ihr eigenes `errorSchema`. Validierungsfehler haben zusätzlich `details: { path, message }[]` (`validationErrorSchema`). `path` ist mit Punkten verbunden und bei Regeln über das ganze Objekt leer.
+- **Logging von DB-Fehlern:** Jede Routendatei legt oben `const reportDatabaseError = createDatabaseErrorReporter("<Ressource>")` aus `responses.ts` an. Keine eigenen `console.error`-Funktionen pro Datei.
+- **Keine Fehlerobjekte roh loggen:** Jedes `console.error` mit einem Fehler gibt `describeDatabaseError(error)` aus `db/errors.ts` aus, nie `error` selbst. Ein roher `DrizzleQueryError` enthält in `message` und `params` alle Query-Parameter (Passwort-Hashes, E-Mails, Inhalte). Ein `PostgresError` enthält in `message` und `detail` teils die auslösenden Werte. `describeDatabaseError` arbeitet mit einer Whitelist:
+  - bei Postgres-Fehlern: `name`, `code`, `severity`, `constraint`, `table`, `column` und `query` (SQL mit Platzhaltern)
+  - bei anderen Fehlern: `name`, `message`, `code`, `stack`
+  - nie: `params`, `detail`, Postgres-`message`
+  
+  Abgedeckt durch `tests/errors.test.ts`.
+- **Postgres-Fehler erkennen:** Drizzle verpackt Treiberfehler in `DrizzleQueryError`. Der eigentliche `PostgresError` steckt in der `cause`-Kette, die deshalb durchlaufen werden muss. postgres.js nennt das Feld für den Constraint `constraint_name`, nicht `constraint`. Alle Prüfungen gehören nach `db/errors.ts` und nutzen dort `causeChainContains` (bisher `isUniqueViolation`, `isForeignKeyViolation`, `isUsernameConflict`, `isEmailConflict`).
+- **Fehlerformat:** immer `{ error: "<englische Meldung>" }`. Das Schema dafür ist `errorSchema` aus `responses.ts`, keine eigenen Kopien pro Datei. Validierungsfehler haben zusätzlich `details: { path, message }[]` (`validationErrorSchema`). `path` ist mit Punkten verbunden und bei Regeln über das ganze Objekt leer.
 - **400 in OpenAPI:** Jede Route mit `request` (Body, Params oder Query) trägt `400: validationErrorResponse` aus `validation.ts` in `responses` ein, direkt nach der 2xx-Antwort. Hat eine Route selbst eine fachliche 400-Antwort, wird das Schema eine `z.union([validationErrorSchema, errorSchema])` (Beispiel: `PATCH /pages/{id}`).
 - **Felder auswählen:** pro Ressource ein `xxxFields`-Objekt (z. B. `pageFields`) für `select` und `returning`. Passwörter werden nie zurückgegeben.
 - **IDs:** UUIDs, Pfadparameter werden mit `z.uuid()` validiert.
@@ -200,8 +209,5 @@ Vorlage: `.env.example`. `.env` steht in `.gitignore`.
 
 - **`GET /users` listet alle aktiven Benutzer** für jeden angemeldeten User. Das widerspricht der Regel „keine durchsuchbare Liste aller Benutzer“ der Freundes-Funktion. Das Frontend nutzt die Liste für die Assignee-Auswahl, deshalb ist sie unverändert.
 - **Unklare Meldung bei leeren PATCH-Bodies:** Die `refine`-Regeln („mindestens ein Feld“) haben keine eigene Meldung. Ein leerer Body liefert deshalb `details: [{ path: "", message: "Invalid input" }]`.
-- **Sensible Daten im Fehler-Log:** `reportDatabaseError` schreibt den ganzen `DrizzleQueryError` ins Log, inklusive der Query-Parameter. Bei fehlgeschlagenen Inserts oder Updates landen so Passwort-Hashes und Seiteninhalte in der Konsole.
-- **`projects.isReferencedProject`:** liegt noch lokal in `routes/projects.ts` statt in `db/errors.ts`. Die Funktion funktioniert, weil sie nur `code` prüft.
-- Mehrfach vorhandene Hilfsfunktionen und Schemas (`errorSchema`, `reportDatabaseError`, Username-/E-Mail-/Passwort-Schemas) in den einzelnen Routendateien.
 - Die Prüfung auf Unterseiten und das Löschen einer Page laufen nicht in einer Transaktion.
 - **Rollenprüfung nicht atomar:** `PATCH /projects/{id}`, `DELETE /projects/{id}`, das Einladen und das Entfernen von Mitgliedern prüfen die Rolle mit `getProjectRole` und schreiben danach in einer eigenen Abfrage. Ein Mitglied, das genau in diesem Moment entfernt wird, kann so noch einen PATCH durchbringen. Die Folgen sind gering. Sauberer wäre die Prüfung in derselben Transaktion oder in der `where`-Klausel.

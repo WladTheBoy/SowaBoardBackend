@@ -2,6 +2,7 @@ import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { and, eq } from "drizzle-orm";
 import { authMiddleware, type AuthEnv } from "../auth";
 import { db } from "../db";
+import { isForeignKeyViolation } from "../db/errors";
 import { getProjectRole } from "../db/projectAccess";
 import {
   PROJECT_COLORS,
@@ -10,6 +11,7 @@ import {
   projectMembers,
   projects,
 } from "../db/schema";
+import { createDatabaseErrorReporter, errorSchema } from "../responses";
 import { validationErrorResponse } from "../validation";
 
 export const projectSchema = z.object({
@@ -27,7 +29,6 @@ const projectInputSchema = z.object({
 });
 
 const projectIdParams = z.object({ id: z.uuid() });
-const errorSchema = z.object({ error: z.string() });
 const projectFields = {
   id: projects.id,
   name: projects.name,
@@ -35,20 +36,7 @@ const projectFields = {
 };
 const memberProjectFields = { ...projectFields, role: projectMembers.role };
 
-function isReferencedProject(error: unknown): boolean {
-  let current = error;
-  while (typeof current === "object" && current !== null) {
-    if ("code" in current && current.code === "23503") {
-      return true;
-    }
-    current = "cause" in current ? current.cause : null;
-  }
-  return false;
-}
-
-function reportDatabaseError(operation: string, error: unknown): void {
-  console.error(`Project ${operation} failed:`, error);
-}
+const reportDatabaseError = createDatabaseErrorReporter("Project");
 
 export const projectsRoutes = new OpenAPIHono<AuthEnv>();
 projectsRoutes.use("/projects", authMiddleware);
@@ -306,7 +294,7 @@ projectsRoutes.openapi(
 
       return c.body(null, 204);
     } catch (error) {
-      if (isReferencedProject(error)) {
+      if (isForeignKeyViolation(error)) {
         return c.json({ error: "Project still has tickets or pages" }, 409);
       }
 

@@ -5,6 +5,7 @@ import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
 import { stringify } from "yaml";
 import { db } from "./db";
+import { describeDatabaseError } from "./db/errors";
 import { authRoutes } from "./routes/auth";
 import { conversationsRoutes } from "./routes/conversations";
 import { friendsRoutes } from "./routes/friends";
@@ -24,7 +25,7 @@ app.onError((error, c) => {
     return c.json({ error: error.message || "Request failed" }, error.status);
   }
 
-  console.error("Unhandled request error:", error);
+  console.error("Unhandled request error:", describeDatabaseError(error));
   return c.json({ error: "Internal server error" }, 500);
 });
 
@@ -115,7 +116,7 @@ app.openapi(
       await db.execute(sql`select 1`);
       return c.json({ status: "ok", database: "connected" } as const, 200);
     } catch (error) {
-      console.error("Database health check failed:", error);
+      console.error("Database health check failed:", describeDatabaseError(error));
       return c.json({ status: "error", database: "unavailable" } as const, 503);
     }
   },

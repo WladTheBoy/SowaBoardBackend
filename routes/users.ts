@@ -4,6 +4,7 @@ import { authMiddleware, type AuthEnv } from "../auth";
 import { db } from "../db";
 import { isEmailConflict, isUsernameConflict } from "../db/errors";
 import { USER_ROLES, users, type UserRole } from "../db/schema";
+import { createDatabaseErrorReporter, errorSchema } from "../responses";
 import { validationErrorResponse } from "../validation";
 
 const roleSchema = z.enum(USER_ROLES);
@@ -21,19 +22,20 @@ const userSchema = z.object({
   isDeleted: z.boolean(),
 });
 
-const errorSchema = z.object({
-  error: z.string(),
+export const userSummarySchema = z.object({
+  id: z.uuid(),
+  username: z.string(),
 });
 
-const usernameSchema = z.string().trim().min(3).max(50);
-const emailSchema = z
+export const usernameSchema = z.string().trim().min(3).max(50);
+export const emailSchema = z
   .string()
   .trim()
   .toLowerCase()
   .max(254)
   .pipe(z.email())
   .openapi({ format: "email", description: "Stored lowercase" });
-const passwordSchema = z.string().min(8).max(128);
+export const passwordSchema = z.string().min(8).max(128);
 const userIdParams = z.object({ id: z.uuid() });
 
 const userFields = {
@@ -57,9 +59,7 @@ function hideForeignEmail<T extends { id: string; email: string | null }>(
   return canManageUser(actor, user.id) ? user : { ...user, email: null };
 }
 
-function reportDatabaseError(operation: string, error: unknown): void {
-  console.error(`User ${operation} failed:`, error);
-}
+const reportDatabaseError = createDatabaseErrorReporter("User");
 
 export const usersRoutes = new OpenAPIHono<AuthEnv>();
 usersRoutes.use("/users", authMiddleware);

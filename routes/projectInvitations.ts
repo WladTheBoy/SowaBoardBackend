@@ -14,10 +14,10 @@ import {
   projects,
   users,
 } from "../db/schema";
+import { createDatabaseErrorReporter, errorSchema } from "../responses";
 import { validationErrorResponse, validationErrorSchema } from "../validation";
 import { projectSchema } from "./projects";
-
-const userSummarySchema = z.object({ id: z.uuid(), username: z.string() });
+import { userSummarySchema } from "./users";
 
 const projectInvitationSchema = z.object({
   id: z.uuid(),
@@ -35,7 +35,6 @@ const createInvitationBody = z.object({
 const projectIdParams = z.object({ id: z.uuid() });
 const invitationIdParams = z.object({ id: z.uuid() });
 const projectInvitationParams = z.object({ id: z.uuid(), invitationId: z.uuid() });
-const errorSchema = z.object({ error: z.string() });
 
 type ProjectInvitation = z.infer<typeof projectInvitationSchema>;
 type Project = z.infer<typeof projectSchema>;
@@ -43,9 +42,7 @@ type Project = z.infer<typeof projectSchema>;
 const inviter = alias(users, "inviter");
 const invitee = alias(users, "invitee");
 
-function reportDatabaseError(operation: string, error: unknown): void {
-  console.error(`Project invitation ${operation} failed:`, error);
-}
+const reportDatabaseError = createDatabaseErrorReporter("Project invitation");
 
 async function loadInvitations(condition: SQL | undefined): Promise<ProjectInvitation[]> {
   const rows = await db

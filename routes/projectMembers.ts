@@ -4,6 +4,7 @@ import { authMiddleware, type AuthEnv } from "../auth";
 import { db } from "../db";
 import { getProjectRole } from "../db/projectAccess";
 import { PROJECT_MEMBER_ROLES, projectMembers, projects, users } from "../db/schema";
+import { createDatabaseErrorReporter, errorSchema } from "../responses";
 import { validationErrorResponse, validationErrorSchema } from "../validation";
 import { projectSchema } from "./projects";
 
@@ -20,7 +21,6 @@ const transferOwnershipBody = z.object({
 
 const projectIdParams = z.object({ id: z.uuid() });
 const memberParams = z.object({ id: z.uuid(), userId: z.uuid() });
-const errorSchema = z.object({ error: z.string() });
 
 type Project = z.infer<typeof projectSchema>;
 type TransferResult =
@@ -30,9 +30,7 @@ type TransferResult =
   | { kind: "memberNotFound" }
   | { kind: "transferred"; project: Project };
 
-function reportDatabaseError(operation: string, error: unknown): void {
-  console.error(`Project member ${operation} failed:`, error);
-}
+const reportDatabaseError = createDatabaseErrorReporter("Project member");
 
 // Demotes before promoting, because project_members_single_owner allows only one owner at a time.
 // Locking the caller's row serializes concurrent transfers of the same project.

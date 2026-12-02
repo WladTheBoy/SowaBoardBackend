@@ -2,6 +2,33 @@
 
 Chronologisches Protokoll aller Änderungen durch Claude. Neue Einträge kommen oben dazu.
 
+## 2026-12-02 – Keine sensiblen Daten im Fehler-Log
+
+**Typ:** fix
+**Zusammenfassung:** DB-Fehler wurden roh geloggt, inklusive aller Query-Parameter (Passwort-Hashes, E-Mails, Seiteninhalte, Nachrichten). Jetzt geben alle vier Log-Stellen nur eine Whitelist-Beschreibung aus (`describeDatabaseError`): Postgres-Code, Constraint, Tabelle, Spalte und SQL mit Platzhaltern. Parameter sowie Postgres-`message` und `detail` werden nicht mehr geloggt, weil sie Werte enthalten können.
+**Geänderte Dateien:**
+- `db/errors.ts` – `describeDatabaseError`, Hilfsfunktion `readString`
+- `responses.ts` – `createDatabaseErrorReporter` loggt die Beschreibung statt des Fehlers
+- `auth.ts` – Log bei fehlgeschlagener User-Abfrage
+- `index.ts` – Logs in `onError` und im DB-Health-Check
+- `tests/errors.test.ts` – neu (2 Tests)
+- `docs/PROJECT_STRUCTURE.md` – Konvention, Verzeichnisbaum, Bekannte Probleme
+  **Hinweise:** Keine API-Änderung. Das Log enthält weniger Details: Welcher Wert einen Fehler ausgelöst hat, steht nicht mehr darin, nur noch Code, Constraint und SQL.
+
+## 2026-12-02 – Duplikate in den Routendateien aufgeräumt
+
+**Typ:** refactor
+**Zusammenfassung:** `errorSchema` und das Logging von DB-Fehlern liegen zentral in `responses.ts`. Die User-Schemas (`usernameSchema`, `emailSchema`, `passwordSchema`, `userSummarySchema`) werden aus `routes/users.ts` wiederverwendet. Die FK-Prüfung ist als `isForeignKeyViolation` nach `db/errors.ts` gewandert. Die OpenAPI-Spec ist byte-identisch zu vorher, die Log-Ausgaben sind wörtlich gleich.
+**Geänderte Dateien:**
+- `responses.ts` – neu: `errorSchema`, `createDatabaseErrorReporter`
+- `db/errors.ts` – `isForeignKeyViolation`, gemeinsame Hilfsfunktion `causeChainContains` für die `cause`-Kette
+- `routes/*.ts` (alle 9) – lokale `errorSchema` und `reportDatabaseError` durch `responses.ts` ersetzt
+- `routes/users.ts` – User-Schemas exportiert, `userSummarySchema` neu
+- `routes/auth.ts`, `routes/friends.ts`, `routes/projectInvitations.ts`, `routes/conversations.ts` – User-Schemas aus `routes/users.ts` importiert (`conversations.ts`: Feld `partner`)
+- `routes/projects.ts` – `isReferencedProject` durch `isForeignKeyViolation` ersetzt
+- `docs/PROJECT_STRUCTURE.md` – Verzeichnisbaum, Konventionen, Bekannte Probleme
+  **Hinweise:** Keine API-Änderung, das Frontend muss nichts tun. Offen bleibt das Logging sensibler Daten, jetzt behebbar an einer Stelle in `responses.ts`.
+
 ## 2026-12-02 – Gemeinsames Projekt-Schema
 
 **Typ:** refactor

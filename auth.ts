@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { createMiddleware } from "hono/factory";
 import { jwt, sign, type JwtVariables } from "hono/jwt";
 import { db } from "./db";
+import { describeDatabaseError } from "./db/errors";
 import { users, type UserRole } from "./db/schema";
 
 export type AuthEnv = {
@@ -77,7 +78,7 @@ export const authMiddleware = createMiddleware<AuthEnv>(async (c, next) => {
 
     c.set("authenticatedUser", user);
   } catch (error) {
-    console.error("Authentication user lookup failed:", error);
+    console.error("Authentication user lookup failed:", describeDatabaseError(error));
     return c.json({ error: "Authentication unavailable" }, 503);
   }
 

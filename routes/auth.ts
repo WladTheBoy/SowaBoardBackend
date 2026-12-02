@@ -9,18 +9,10 @@ import {
 import { db } from "../db";
 import { isEmailConflict, isUsernameConflict } from "../db/errors";
 import { USER_ROLES, users } from "../db/schema";
+import { createDatabaseErrorReporter, errorSchema } from "../responses";
 import { validationErrorResponse } from "../validation";
+import { emailSchema, passwordSchema, usernameSchema } from "./users";
 
-const usernameSchema = z.string().trim().min(3).max(50);
-const emailSchema = z
-  .string()
-  .trim()
-  .toLowerCase()
-  .max(254)
-  .pipe(z.email())
-  .openapi({ format: "email", description: "Stored lowercase" });
-const passwordSchema = z.string().min(8).max(128);
-const errorSchema = z.object({ error: z.string() });
 const userSchema = z.object({
   id: z.uuid(),
   username: z.string(),
@@ -41,9 +33,7 @@ const authResponseSchema = z.object({
   user: userSchema,
 });
 
-function reportDatabaseError(operation: string, error: unknown): void {
-  console.error(`Authentication ${operation} failed:`, error);
-}
+const reportDatabaseError = createDatabaseErrorReporter("Authentication");
 
 export const authRoutes = new OpenAPIHono<AuthEnv>();
 

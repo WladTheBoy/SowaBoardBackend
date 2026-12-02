@@ -14,7 +14,9 @@ import {
   users,
   type ConversationType,
 } from "../db/schema";
+import { createDatabaseErrorReporter, errorSchema } from "../responses";
 import { validationErrorResponse, validationErrorSchema } from "../validation";
+import { userSummarySchema } from "./users";
 
 const messageSchema = z.object({
   id: z.uuid(),
@@ -28,7 +30,7 @@ const messageSchema = z.object({
 const conversationSchema = z.object({
   id: z.uuid(),
   type: z.enum(CONVERSATION_TYPES),
-  partner: z.object({ id: z.uuid(), username: z.string() }),
+  partner: userSummarySchema,
   lastMessage: messageSchema.nullable(),
   unreadCount: z.number().int().min(0),
 });
@@ -63,8 +65,6 @@ const listMessagesQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 
-const errorSchema = z.object({ error: z.string() });
-
 type Conversation = z.infer<typeof conversationSchema>;
 type Message = z.infer<typeof messageSchema>;
 type MessageCursor = { createdAt: string; id: string };
@@ -95,9 +95,7 @@ function decodeCursor(cursor: string): MessageCursor | null {
   return { createdAt, id };
 }
 
-function reportDatabaseError(operation: string, error: unknown): void {
-  console.error(`Conversation ${operation} failed:`, error);
-}
+const reportDatabaseError = createDatabaseErrorReporter("Conversation");
 
 async function findMembership(
   conversationId: string,

@@ -10,6 +10,7 @@ import {
   ticketStatuses,
   tickets,
 } from "../db/schema";
+import { createDatabaseErrorReporter, errorSchema } from "../responses";
 import { validationErrorResponse } from "../validation";
 
 const ticketStatusSchema = z.enum(TICKET_STATUSES);
@@ -37,11 +38,8 @@ const ticketInputSchema = z.object({
 });
 
 const ticketIdParams = z.object({ id: z.uuid() });
-const errorSchema = z.object({ error: z.string() });
 
-function reportDatabaseError(operation: string, error: unknown): void {
-  console.error(`Ticket ${operation} failed:`, error);
-}
+const reportDatabaseError = createDatabaseErrorReporter("Ticket");
 
 const ticketFields = {
   id: tickets.id,
