@@ -1,6 +1,6 @@
 # API-Übersicht
 
-_Zuletzt aktualisiert: 2026-12-01 – E-Mail-Adresse für User_
+_Zuletzt aktualisiert: 2026-12-02 – Projekt-Einladungen und Mitgliederverwaltung_
 
 Kurzüberblick über alle Endpunkte. Die verbindliche Detaildokumentation ist Swagger unter `GET /docs`, die Spezifikation liegt unter `GET /openapi.yaml`. Schema-Namen beziehen sich auf die Zod-Konstanten in der jeweiligen Routendatei.
 
@@ -86,7 +86,39 @@ Zugriff haben alle Mitglieder des Projekts (`project_members`). Nichtmitglieder 
 - `projectSchema`: `{ id, name, color, role }`. `color` ist eines von `violet`, `orange`, `cyan`. `role` ist die Rolle des angemeldeten Users im Projekt, `owner` oder `member`.
 - DELETE durch ein Mitglied ohne Owner-Rolle ergibt `403 { "error": "Only the project owner can delete the project" }`.
 - 409 kommt, solange noch Tickets oder Pages auf das Projekt verweisen. Die Mitgliedschaften bleiben dann erhalten.
-- Endpunkte zum Einladen oder Entfernen von Mitgliedern gibt es noch nicht.
+- Mitglieder kommen über Einladungen dazu, siehe „Project Invitations“ und „Project Members“.
+
+## Project Members (`routes/projectMembers.ts`)
+
+| Methode | Pfad                              | Zweck                                   | Request        | Response                 | JWT | Statuscodes             |
+| ------- | --------------------------------- | --------------------------------------- | -------------- | ------------------------ | --- | ----------------------- |
+| GET     | `/projects/{id}/members`          | Mitglieder auflisten (für Mitglieder)   | `projectIdParams` | `projectMemberSchema[]` | ja  | 200, 404                |
+| DELETE  | `/projects/{id}/members/{userId}` | Mitglied entfernen oder Projekt verlassen | `memberParams` | –                      | ja  | 204, 403, 404, 409      |
+
+- `projectMemberSchema`: `{ userId, username, role, joinedAt }`. Sortiert: Owner zuerst, dann nach `joinedAt`. Gelöschte User erscheinen nicht.
+- DELETE: Der Owner darf jedes Mitglied entfernen. Ein Mitglied darf nur sich selbst entfernen, sonst `403 { "error": "Only the project owner can remove other members" }`. Der Owner kann sich nicht selbst entfernen: `409 { "error": "The project owner cannot leave the project" }`. Unbekanntes Mitglied: `404 { "error": "Member not found" }`.
+
+## Project Invitations (`routes/projectInvitations.ts`)
+
+| Methode | Pfad                                         | Zweck                                | Request                    | Response                    | JWT | Statuscodes             |
+| ------- | -------------------------------------------- | ------------------------------------ | -------------------------- | --------------------------- | --- | ----------------------- |
+| POST    | `/projects/{id}/invitations`                 | Freund einladen (nur Owner)          | `createInvitationBody` (`userId`) | `projectInvitationSchema` | ja | 201, 400, 403, 404, 409 |
+| GET     | `/projects/{id}/invitations`                 | Offene Einladungen des Projekts      | `projectIdParams`          | `projectInvitationSchema[]` | ja  | 200, 404                |
+| DELETE  | `/projects/{id}/invitations/{invitationId}`  | Offene Einladung zurückziehen (nur Owner) | `projectInvitationParams` | –                      | ja  | 204, 403, 404           |
+| GET     | `/project-invitations`                       | Eigene offene Einladungen            | –                          | `projectInvitationSchema[]` | ja  | 200                     |
+| POST    | `/project-invitations/{id}/accept`           | Einladung annehmen                   | `invitationIdParams`       | `joinedProjectSchema`       | ja  | 200, 404                |
+| POST    | `/project-invitations/{id}/decline`          | Einladung ablehnen                   | `invitationIdParams`       | –                           | ja  | 204, 404                |
+
+- `projectInvitationSchema`: `{ id, project: { id, name, color }, inviter: { id, username }, invitee: { id, username }, status, createdAt }`. `status` ist `pending`, `accepted` oder `declined`. Listen enthalten nur `pending`, älteste zuerst.
+- `joinedProjectSchema`: wie `projectSchema`, `{ id, name, color, role }`.
+- POST `/projects/{id}/invitations`, Fehlerfälle:
+  - Nichtmitglied: 404 `Project not found`
+  - Mitglied ohne Owner-Rolle: 403 `Only the project owner can invite members`
+  - Sich selbst: 400 `You cannot invite yourself`
+  - Kein angenommener Freund oder gelöscht: 403 `Only friends can be invited`
+  - Schon Mitglied: 409 `User is already a member`
+  - Schon offen eingeladen: 409 `User has already been invited`
+- Annehmen und Ablehnen gehen nur für den Eingeladenen und nur bei offenen Einladungen, sonst 404 `Invitation not found`. Nach einer Ablehnung kann der Owner erneut einladen.
 
 ## Tickets (`routes/tickets.ts`)
 

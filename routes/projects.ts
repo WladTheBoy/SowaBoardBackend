@@ -3,7 +3,13 @@ import { and, eq } from "drizzle-orm";
 import { authMiddleware, type AuthEnv } from "../auth";
 import { db } from "../db";
 import { getProjectRole } from "../db/projectAccess";
-import { PROJECT_COLORS, PROJECT_MEMBER_ROLES, projectMembers, projects } from "../db/schema";
+import {
+  PROJECT_COLORS,
+  PROJECT_MEMBER_ROLES,
+  projectInvitations,
+  projectMembers,
+  projects,
+} from "../db/schema";
 import { validationErrorResponse } from "../validation";
 
 const projectSchema = z.object({
@@ -286,6 +292,7 @@ projectsRoutes.openapi(
       }
 
       const deleted = await db.transaction(async (tx) => {
+        await tx.delete(projectInvitations).where(eq(projectInvitations.projectId, id));
         await tx.delete(projectMembers).where(eq(projectMembers.projectId, id));
         const [project] = await tx
           .delete(projects)

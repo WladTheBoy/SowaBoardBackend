@@ -105,14 +105,26 @@ Ein Projekt kann mehrere Mitglieder haben, ein Nutzer kann in mehreren Projekten
 
 Alle Mitglieder dürfen das Projekt sehen und ändern und haben vollen Zugriff auf dessen Tickets und Pages. Löschen darf nur der Owner, andere Mitglieder bekommen `403`. Nichtmitglieder bekommen bei allen Projekt-, Ticket- und Page-Endpunkten `404`. Die Antworten der Projekt-Endpunkte enthalten im Feld `role` die Rolle des angemeldeten Nutzers.
 
-Mitglieder einladen geht noch nicht über die API. Bis dahin lässt sich ein Mitglied direkt in der Datenbank eintragen:
+Neue Mitglieder kommen über Einladungen dazu:
+
+- `POST /projects/{id}/invitations` — der Owner lädt einen Freund per `userId` ein (nur angenommene Freunde)
+- `GET /projects/{id}/invitations` — offene Einladungen eines Projekts (für Mitglieder)
+- `DELETE /projects/{id}/invitations/{invitationId}` — der Owner zieht eine offene Einladung zurück
+- `GET /project-invitations` — eigene offene Einladungen
+- `POST /project-invitations/{id}/accept` — annehmen, danach ist man `member`
+- `POST /project-invitations/{id}/decline` — ablehnen; der Owner kann danach erneut einladen
+
+Mitglieder verwalten:
+
+- `GET /projects/{id}/members` — Mitgliederliste, Owner zuerst
+- `DELETE /projects/{id}/members/{userId}` — der Owner entfernt ein Mitglied, ein Mitglied verlässt mit der eigenen `userId` das Projekt. Der Owner kann das Projekt nicht verlassen, nur löschen.
+
+Projekte, die vor der Einführung der Eigentümer angelegt wurden, haben kein Mitglied und sind für niemanden sichtbar. Sie lassen sich direkt in der Datenbank einem Owner zuordnen:
 
 ```sql
 INSERT INTO project_members (project_id, user_id, role)
-VALUES ('<PROJECT_UUID>', '<USER_UUID>', 'member');
+VALUES ('<PROJECT_UUID>', '<USER_UUID>', 'owner');
 ```
-
-Projekte, die vor der Einführung der Eigentümer angelegt wurden, haben kein Mitglied und sind für niemanden sichtbar. Sie werden auf dieselbe Weise mit `role = 'owner'` einem Nutzer zugeordnet.
 
 ## Authentifizierung
 

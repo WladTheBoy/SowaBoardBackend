@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import {
-  addProjectMember,
+  inviteAndAccept,
+  makeFriends,
   cleanupTestUsers,
   createTestUser,
   request,
@@ -87,7 +88,8 @@ describe("project visibility", () => {
   test("lets a member see and edit the project", async () => {
     const [owner, member] = [await newUser(), await newUser()];
     const projectId = await createProject(owner);
-    await addProjectMember(projectId, member);
+    await makeFriends(owner, member);
+    await inviteAndAccept(owner, projectId, member);
 
     const list = await request("GET", "/projects", { token: member.token });
     expect(list.json).toEqual([
@@ -108,7 +110,8 @@ describe("project visibility", () => {
   test("shares tickets and pages between members", async () => {
     const [owner, member, stranger] = [await newUser(), await newUser(), await newUser()];
     const projectId = await createProject(owner);
-    await addProjectMember(projectId, member);
+    await makeFriends(owner, member);
+    await inviteAndAccept(owner, projectId, member);
 
     const ticket = await request("POST", "/tickets", {
       token: member.token,
@@ -137,7 +140,8 @@ describe("DELETE /projects/{id}", () => {
   test("is only allowed for the owner", async () => {
     const [owner, member, stranger] = [await newUser(), await newUser(), await newUser()];
     const projectId = await createProject(owner);
-    await addProjectMember(projectId, member);
+    await makeFriends(owner, member);
+    await inviteAndAccept(owner, projectId, member);
 
     const byMember = await request("DELETE", `/projects/${projectId}`, { token: member.token });
     expect(byMember.status).toBe(403);
@@ -158,7 +162,8 @@ describe("DELETE /projects/{id}", () => {
   test("keeps the project and its members when tickets remain", async () => {
     const [owner, member] = [await newUser(), await newUser()];
     const projectId = await createProject(owner);
-    await addProjectMember(projectId, member);
+    await makeFriends(owner, member);
+    await inviteAndAccept(owner, projectId, member);
     await request("POST", "/tickets", { token: owner.token, body: ticketBody(projectId) });
 
     const deleted = await request("DELETE", `/projects/${projectId}`, { token: owner.token });

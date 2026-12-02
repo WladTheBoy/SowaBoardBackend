@@ -1,6 +1,6 @@
 # Projektstruktur
 
-_Zuletzt aktualisiert: 2026-12-02 – Projekte mit mehreren Mitgliedern_
+_Zuletzt aktualisiert: 2026-12-02 – Projekt-Einladungen und Mitgliederverwaltung_
 
 ## Überblick
 
@@ -15,24 +15,28 @@ SowaBoardBackend/
 ├── validation.ts         # Format der Validierungsfehler: validationHook, validationErrorSchema, validationErrorResponse
 ├── db.ts                 # postgres-Client + Drizzle-Instanz (db)
 ├── db/
-│   ├── schema.ts         # Drizzle-Tabellen, Enums, Konstanten (Status, Prioritäten, Farben, Rollen, Freundschafts- und Chat-Typen)
+│   ├── schema.ts         # Drizzle-Tabellen, Enums, Konstanten (Status, Prioritäten, Farben, User- und Projektrollen, Freundschafts-, Einladungs- und Chat-Typen)
 │   ├── errors.ts         # Erkennung von Postgres-Fehlern (isUniqueViolation, isUsernameConflict, isEmailConflict)
+│   ├── friendships.ts    # areFriends (angenommene Freundschaft, anderer User nicht gelöscht)
 │   └── projectAccess.ts  # Mitgliedschaftsprüfung für Projekte (isProjectMember, getProjectRole)
 ├── routes/
 │   ├── auth.ts           # /auth/register, /auth/login, /auth/me
 │   ├── users.ts          # /users CRUD (geschützt)
 │   ├── projects.ts       # /projects CRUD (geschützt, nur Mitglieder, Löschen nur Owner)
+│   ├── projectMembers.ts # /projects/{id}/members: Liste, Entfernen, Verlassen (geschützt)
+│   ├── projectInvitations.ts # /projects/{id}/invitations, /project-invitations: Einladen, Annehmen, Ablehnen, Zurückziehen (geschützt)
 │   ├── tickets.ts        # /tickets CRUD, /ticket-statuses, /ticket-priorities (geschützt)
 │   ├── pages.ts          # /pages CRUD (geschützt, Seitenhierarchie)
 │   ├── friends.ts        # /friends, /friends/requests (geschützt)
 │   └── conversations.ts  # /conversations, Nachrichten, Lesemarker (geschützt, nur Mitglieder)
 ├── tests/
-│   ├── helpers.ts        # request() über server.fetch, Test-User (mit E-Mail) anlegen, Freundschaft herstellen, Projektmitglied eintragen, Aufräumen
+│   ├── helpers.ts        # request() über server.fetch, Test-User (mit E-Mail) anlegen, Freundschaft herstellen, einladen und annehmen (inviteAndAccept), Aufräumen
 │   ├── auth.test.ts      # Tests für E-Mail bei Registrierung, Eindeutigkeit und Sichtbarkeit
 │   ├── projects.test.ts  # Tests für Projektmitgliedschaft, Owner-/Member-Rechte, geteilte Tickets und Pages
+│   ├── projectInvitations.test.ts # Tests für Einladungen, Mitgliederliste, Entfernen und Verlassen
 │   ├── friends.test.ts   # Tests für /friends
 │   └── conversations.test.ts # Tests für /conversations
-├── drizzle/              # Generierte SQL-Migrationen 0000–0010 + meta/ (Snapshots, Journal)
+├── drizzle/              # Generierte SQL-Migrationen 0000–0011 + meta/ (Snapshots, Journal)
 ├── drizzle.config.ts     # drizzle-kit-Konfiguration (Schema, Ausgabeordner, DATABASE_URL)
 ├── docs/                 # Projektdokumentation für Claude und Entwickler (inkl. decisions/ für ADRs)
 ├── .env.example          # Vorlage für Umgebungsvariablen
@@ -54,7 +58,7 @@ Nicht Teil dieses Repositorys. Das Frontend liegt in `../SowaBoard` (Electron, R
 ## Backend (Bun / Hono / Zod / OpenAPI / Swagger)
 
 - **Einstiegspunkt / Server-Start:** `index.ts` exportiert `{ port, fetch }` als Default, Bun startet daraus den Server. Entwicklung mit `bun run dev` (Watch-Modus). Port aus `PORT`, Standard 3000.
-- **Routen-Struktur:** Jede Datei in `routes/` exportiert eine eigene `OpenAPIHono<AuthEnv>`-Instanz (`usersRoutes`, `authRoutes`, `pagesRoutes`, `projectsRoutes`, `ticketsRoutes`, `friendsRoutes`, `conversationsRoutes`). `index.ts` hängt alle unter `/` ein. Die Pfade stehen vollständig in den Routendateien.
+- **Routen-Struktur:** Jede Datei in `routes/` exportiert eine eigene `OpenAPIHono<AuthEnv>`-Instanz (`usersRoutes`, `authRoutes`, `pagesRoutes`, `projectsRoutes`, `projectMembersRoutes`, `projectInvitationsRoutes`, `ticketsRoutes`, `friendsRoutes`, `conversationsRoutes`). `index.ts` hängt alle unter `/` ein. Die Pfade stehen vollständig in den Routendateien.
 - **Fehlerbehandlung (`index.ts`):**
   - Das Haupt-App wird mit `defaultHook: validationHook` erzeugt. Die eingehängten Router erben den Hook, weil `@hono/zod-openapi` ihn zur Laufzeit in den Eltern-Apps sucht. Die Router brauchen deshalb keinen eigenen Hook.
   - `app.onError`: Eine `HTTPException`, zum Beispiel bei kaputtem JSON, wird zu `{ error }` mit ihrem Status. Alles andere wird geloggt und als `500 { error: "Internal server error" }` beantwortet.
@@ -80,6 +84,7 @@ PostgreSQL über `postgres` (postgres.js) und `drizzle-orm/postgres-js`. Das Sch
 | `users`             | `id` (uuid), `username` (unique `users_username_unique`), `email` (nullable, kleingeschrieben, Unique-Index `users_email_unique` auf `lower(email)`), `password` (Bun-Hash), `is_deleted` (Soft-Delete), `role` (pg-Enum `user_role`: `admin`/`user`, Standard `user`) | –                                                   |
 | `projects`          | `id` (uuid), `name`, `color` (pg-Enum `project_color`)                                                      | Mitglieder über `project_members`                   |
 | `project_members`   | PK `(project_id, user_id)`, `role` (pg-Enum `project_member_role`: `owner`/`member`, Standard `member`), `joined_at`. Index `project_members_user_id_idx`, partieller Unique-Index `project_members_single_owner` (höchstens ein Owner pro Projekt) | `project_id` -> `projects.id`, `user_id` -> `users.id` |
+| `project_invitations` | `id`, `project_id`, `inviter_id`, `invitee_id`, `status` (pg-Enum `project_invitation_status`: `pending`/`accepted`/`declined`), `created_at`, `responded_at`. Partieller Unique-Index `project_invitations_pending_unique` auf `(project_id, invitee_id)` bei `pending`, Index auf `invitee_id`, Check `project_invitations_not_self` | `project_id` -> `projects.id`, `inviter_id`/`invitee_id` -> `users.id` |
 | `tickets`           | `id`, `project_id`, `title`, `description`, `priority`, `assignee` (freier Text), `status`, `label`          | `project_id` -> `projects.id`, `priority`/`status` -> Lookup-Tabellen |
 | `ticket_statuses`   | `value` (PK): `todo`, `in-progress`, `done` (in Migration 0002 eingetragen)                                    | –                                                   |
 | `ticket_priorities` | `value` (PK): `Niedrig`, `Mittel`, `Hoch` (in Migration 0002 eingetragen)                                      | –                                                   |
@@ -109,6 +114,7 @@ Migrationen:
 | `0008_woozy_toxin.sql`        | Enums `friendship_status`, `conversation_type`, Tabellen `friendships`, `conversations`, `conversation_members`, `messages` |
 | `0009_colossal_miracleman.sql`| `users.email` (nullable), Unique-Index `users_email_unique` auf `lower(email)` |
 | `0010_lean_big_bertha.sql`    | Enum `project_member_role`, Tabelle `project_members`, Übernahme von `projects.user_id` als `owner` (manuell ergänztes `INSERT ... SELECT`), danach `projects.user_id` entfernt |
+| `0011_common_zarda.sql`       | Enum `project_invitation_status`, Tabelle `project_invitations`                |
 
 ### Zugriffsmodell
 
@@ -117,9 +123,16 @@ Migrationen:
   - Alle Mitglieder dürfen das Projekt lesen und ändern (`PATCH`). Löschen darf nur der Owner, sonst 403. Nichtmitglieder bekommen 404.
   - Beim Löschen werden Mitgliedschaften und Projekt in einer Transaktion entfernt. Hängen noch Tickets oder Pages daran, wird alles zurückgerollt (409).
   - Projekt-Antworten enthalten `role`, die Rolle des angemeldeten Users.
-  - Einladungen gibt es noch nicht. Sie sollen später Zeilen mit `role = 'member'` anlegen, voraussichtlich nur für Freunde.
+  - Neue Mitglieder kommen nur über Einladungen dazu (siehe unten).
   - Altprojekte ohne Eigentümer (vor Migration 0005) haben kein Mitglied und sind für niemanden sichtbar.
 - **Tickets und Pages:** erben die Rechte ihres Projekts, jedes Mitglied hat vollen Zugriff. Geprüft wird mit `isProjectMember(<tabelle>.projectId, userId)` aus `db/projectAccess.ts` (`exists`-Subquery auf `project_members`). Vor dem Anlegen oder Verschieben in ein Projekt prüft `getProjectRole`. Wer ein Projekt angibt, in dem er kein Mitglied ist, bekommt 404.
+- **Projekt-Einladungen (`routes/projectInvitations.ts`):**
+  - Nur der Owner lädt ein, und nur angenommene Freunde (`areFriends` aus `db/friendships.ts`). Die Freundschaft wird nur beim Einladen geprüft, nicht beim Annehmen.
+  - Pro Person und Projekt gibt es höchstens eine offene Einladung, das garantiert der partielle Unique-Index. Nach einer Ablehnung kann erneut eingeladen werden. Angenommene und abgelehnte Einladungen bleiben als Verlauf stehen, zurückgezogene werden hart gelöscht.
+  - Annehmen läuft in einer Transaktion: Einladung mit `FOR UPDATE` sperren, Status setzen, Mitglied mit `ON CONFLICT DO NOTHING` eintragen. Die Antwort ist das Projekt mit `role`.
+  - Offene Einladungen eines Projekts sehen alle Mitglieder, zurückziehen darf nur der Owner. Fremde oder nicht offene Einladungen ergeben 404.
+  - Beim Löschen eines Projekts werden zuerst alle Einladungen, dann die Mitgliedschaften gelöscht (eine Transaktion).
+- **Projektmitglieder (`routes/projectMembers.ts`):** Die Liste sehen alle Mitglieder, Owner zuerst, gelöschte User ausgeblendet. Der Owner entfernt Mitglieder, ein Mitglied kann nur sich selbst entfernen (Verlassen). Der Owner kann nicht verlassen (409), ein Übertragen der Owner-Rolle gibt es noch nicht.
 - **Users:** Es gibt eine globale Rolle (`users.role`), `admin` oder `user`. Sie betrifft nur die User-Verwaltung, Admins sehen keine fremden Projekte, Tickets oder Pages.
   - Admins haben keine Sonderrechte bei Projekten, sie brauchen dort eine Mitgliedschaft wie jeder andere User.
   - Lesen (`GET /users`, `GET /users/{id}`) ist für alle angemeldeten User erlaubt. Das Frontend nutzt die Liste für die Auswahl der Assignees.
@@ -176,7 +189,7 @@ Vorlage: `.env.example`. `.env` steht in `.gitignore`.
 - **Seitenhierarchie:** Die Elternseite muss im selben Projekt liegen. Zyklen werden per Schleife über die `parent_id`-Kette erkannt (`parentWouldCreateCycle`).
 - **Sprache:** API-Texte, Meldungen und OpenAPI-Beschreibungen sind englisch. README und `/docs` sind deutsch. Die Prioritätswerte sind deutsch (`Niedrig`, `Mittel`, `Hoch`).
 - **Projektzugriff:** Neue Routen mit Projektbezug prüfen nur über `isProjectMember` (in `where`-Klauseln) und `getProjectRole` (vorab, z. B. für 403 vs. 404) aus `db/projectAccess.ts`. Keine eigenen Joins auf `project_members` in den Routen, Ausnahme ist die Projektliste, die `role` mitselektiert.
-- **Postgres-Constraints erkennen:** `isUniqueViolation(error, constraintName)` aus `db/errors.ts`. Bei Konflikten durch parallele Requests (zum Beispiel `friendships_pair_unique`, `messages_sender_client_message_unique`) wird einmal neu ausgewertet, statt 500 zu liefern.
+- **Postgres-Constraints erkennen:** `isUniqueViolation(error, constraintName)` aus `db/errors.ts`. Bei Konflikten durch parallele Requests (zum Beispiel `friendships_pair_unique`, `messages_sender_client_message_unique`, `project_invitations_pending_unique`) wird einmal neu ausgewertet, statt 500 zu liefern.
 - **Cursor-Pagination:** Kein Offset. Der Cursor ist opak (base64url aus `createdAt|id`), abgefragt wird mit `(created_at, id) < (cursor)` und `limit + 1`.
 - **Tests:** Neue Endpunkte bekommen Tests in `tests/`. Test-User und ihre Daten werden in `afterAll` aufgeräumt.
 - **Schemaänderungen:** `db/schema.ts` anpassen, dann `bun run db:generate` und `bun run db:migrate`. Feste Startwerte werden in der generierten Migration ergänzt (siehe 0002).
@@ -187,6 +200,7 @@ Vorlage: `.env.example`. `.env` steht in `.gitignore`.
 - **Unklare Meldung bei leeren PATCH-Bodies:** Die `refine`-Regeln („mindestens ein Feld“) haben keine eigene Meldung. Ein leerer Body liefert deshalb `details: [{ path: "", message: "Invalid input" }]`.
 - **Sensible Daten im Fehler-Log:** `reportDatabaseError` schreibt den ganzen `DrizzleQueryError` ins Log, inklusive der Query-Parameter. Bei fehlgeschlagenen Inserts oder Updates landen so Passwort-Hashes und Seiteninhalte in der Konsole.
 - **`projects.isReferencedProject`:** liegt noch lokal in `routes/projects.ts` statt in `db/errors.ts`. Die Funktion funktioniert, weil sie nur `code` prüft.
-- Mehrfach vorhandene Hilfsfunktionen und Schemas (`errorSchema`, `reportDatabaseError`, Username-/E-Mail-/Passwort-Schemas) in den einzelnen Routendateien.
+- Mehrfach vorhandene Hilfsfunktionen und Schemas (`errorSchema`, `reportDatabaseError`, Username-/E-Mail-/Passwort-Schemas) in den einzelnen Routendateien. Dazu gehört auch `joinedProjectSchema` in `routes/projectInvitations.ts`, eine Kopie von `projectSchema` aus `routes/projects.ts`.
+- **Doppelte Auth-Abfrage unter `/projects/*`:** Hono führt die Router zusammen, deshalb greift `authMiddleware` aus `projectsRoutes` auch für `/projects/{id}/members` und `/projects/{id}/invitations`. Diese Router registrieren die Middleware zusätzlich selbst, also wird der User pro Request zweimal geladen. Abhilfe: In `authMiddleware` einen schon gesetzten `authenticatedUser` übernehmen.
 - Die Prüfung auf Unterseiten und das Löschen einer Page laufen nicht in einer Transaktion.
-- `PATCH` und `DELETE /projects/{id}` prüfen die Rolle mit `getProjectRole` und schreiben danach in einer eigenen Abfrage. Solange sich Mitglieder nicht entfernen lassen, ist das unkritisch. Mit Einladungen und Entfernen sollte die Prüfung in dieselbe Transaktion oder in die `where`-Klausel wandern.
+- **Rollenprüfung nicht atomar:** `PATCH /projects/{id}`, `DELETE /projects/{id}`, das Einladen und das Entfernen von Mitgliedern prüfen die Rolle mit `getProjectRole` und schreiben danach in einer eigenen Abfrage. Ein Mitglied, das genau in diesem Moment entfernt wird, kann so noch einen PATCH durchbringen. Die Folgen sind gering. Sauberer wäre die Prüfung in derselben Transaktion oder in der `where`-Klausel.

@@ -78,6 +78,13 @@
       "when": 1796214024006,
       "tag": "0010_lean_big_bertha",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796214922011,
+      "tag": "0011_common_zarda",
+      "breakpoints": true
     }
   ]
 }

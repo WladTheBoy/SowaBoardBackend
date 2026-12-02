@@ -4,11 +4,11 @@ import { alias } from "drizzle-orm/pg-core";
 import { authMiddleware, type AuthEnv } from "../auth";
 import { db } from "../db";
 import { isUniqueViolation } from "../db/errors";
+import { areFriends } from "../db/friendships";
 import {
   CONVERSATION_TYPES,
   conversationMembers,
   conversations,
-  friendships,
   MESSAGE_BODY_MAX_LENGTH,
   messages,
   users,
@@ -97,24 +97,6 @@ function decodeCursor(cursor: string): MessageCursor | null {
 
 function reportDatabaseError(operation: string, error: unknown): void {
   console.error(`Conversation ${operation} failed:`, error);
-}
-
-async function areFriends(userId: string, otherId: string): Promise<boolean> {
-  const [friendship] = await db
-    .select({ id: friendships.id })
-    .from(friendships)
-    .innerJoin(users, and(eq(users.id, otherId), eq(users.isDeleted, false)))
-    .where(
-      and(
-        eq(friendships.status, "accepted"),
-        or(
-          and(eq(friendships.requesterId, userId), eq(friendships.addresseeId, otherId)),
-          and(eq(friendships.requesterId, otherId), eq(friendships.addresseeId, userId)),
-        ),
-      ),
-    )
-    .limit(1);
-  return friendship !== undefined;
 }
 
 async function findMembership(

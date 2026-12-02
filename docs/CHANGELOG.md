@@ -2,6 +2,28 @@
 
 Chronologisches Protokoll aller Änderungen durch Claude. Neue Einträge kommen oben dazu.
 
+## 2026-12-02 – Projekt-Einladungen und Mitgliederverwaltung
+
+**Typ:** feat
+**Zusammenfassung:** Der Owner eines Projekts lädt Freunde ein, der Eingeladene nimmt an oder lehnt ab. Erst beim Annehmen wird er `member`. Dazu gibt es eine Mitgliederliste, das Entfernen von Mitgliedern durch den Owner und das Verlassen eines Projekts. Neu sind 8 Endpunkte, alle in OpenAPI und Swagger.
+**Geänderte Dateien:**
+- `db/schema.ts` – Enum `project_invitation_status`, Tabelle `project_invitations`
+- `drizzle/0011_common_zarda.sql`, `drizzle/meta/0011_snapshot.json`, `drizzle/meta/_journal.json` – Migration
+- `db/friendships.ts` – neu, `areFriends` aus `routes/conversations.ts` hierher verschoben
+- `routes/conversations.ts` – nutzt `areFriends` aus `db/friendships.ts`
+- `routes/projectMembers.ts` – neu: `GET /projects/{id}/members`, `DELETE /projects/{id}/members/{userId}`
+- `routes/projectInvitations.ts` – neu: Einladen, Auflisten, Zurückziehen, eigene Einladungen, Annehmen, Ablehnen
+- `routes/projects.ts` – `DELETE` löscht auch die Einladungen des Projekts
+- `index.ts` – beide neuen Router eingehängt
+- `tests/helpers.ts` – `inviteAndAccept` statt `addProjectMember`, Cleanup um Einladungen erweitert
+- `tests/projects.test.ts` – Mitglieder über den echten Einladungsablauf
+- `tests/projectInvitations.test.ts` – neu (8 Tests)
+- `README.md`, `docs/PROJECT_STRUCTURE.md`, `docs/API.md`, `docs/decisions/0003-project-membership.md` – aktualisiert
+  **Hinweise:**
+  - Migration 0011 ist auf die Entwicklungs-DB angewendet (vom Entwickler ausgeführt). Andere Umgebungen brauchen `bun run db:migrate`.
+  - Nur neue Endpunkte, bestehende sind unverändert. Im Frontend `openapi/openapi.yaml` aktualisieren und `bun run api:generate` ausführen.
+  - Offen: Owner-Rolle übertragen, doppelte Auth-Abfrage unter `/projects/*` (siehe Bekannte Probleme), keine Benachrichtigung bei neuen Einladungen.
+
 ## 2026-12-02 – Projekte mit mehreren Mitgliedern
 
 **Typ:** feat

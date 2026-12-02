@@ -7,6 +7,7 @@ import {
   friendships,
   messages,
   pages,
+  projectInvitations,
   projectMembers,
   projects,
   tickets,
@@ -84,9 +85,26 @@ export async function makeFriends(a: TestUser, b: TestUser): Promise<void> {
   }
 }
 
-// Stands in for the invitation flow, which does not exist yet.
-export async function addProjectMember(projectId: string, user: TestUser): Promise<void> {
-  await db.insert(projectMembers).values({ projectId, userId: user.id, role: "member" });
+export async function inviteAndAccept(
+  owner: TestUser,
+  projectId: string,
+  user: TestUser,
+): Promise<void> {
+  const invited = await request("POST", `/projects/${projectId}/invitations`, {
+    token: owner.token,
+    body: { userId: user.id },
+  });
+  if (invited.status !== 201) {
+    throw new Error(`Inviting ${user.username} failed with ${invited.status}`);
+  }
+  const accepted = await request(
+    "POST",
+    `/project-invitations/${stringField(invited.json, "id")}/accept`,
+    { token: user.token },
+  );
+  if (accepted.status !== 200) {
+    throw new Error(`Accepting the invitation failed with ${accepted.status}`);
+  }
 }
 
 // Removes every row the test users touched, children first because no foreign key cascades.
@@ -116,6 +134,15 @@ export async function cleanupTestUsers(testUsers: TestUser[]): Promise<void> {
         .where(inArray(projectMembers.userId, ids))
     ).map((row) => row.id);
 
+    await tx
+      .delete(projectInvitations)
+      .where(
+        or(
+          inArray(projectInvitations.inviterId, ids),
+          inArray(projectInvitations.inviteeId, ids),
+          projectIds.length > 0 ? inArray(projectInvitations.projectId, projectIds) : undefined,
+        ),
+      );
     if (projectIds.length > 0) {
       await tx.delete(pages).where(inArray(pages.projectId, projectIds));
       await tx.delete(tickets).where(inArray(tickets.projectId, projectIds));

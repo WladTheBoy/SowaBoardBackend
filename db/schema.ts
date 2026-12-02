@@ -33,6 +33,13 @@ export const PROJECT_MEMBER_ROLES = ["owner", "member"] as const;
 export type ProjectMemberRole = (typeof PROJECT_MEMBER_ROLES)[number];
 export const projectMemberRoleEnum = pgEnum("project_member_role", PROJECT_MEMBER_ROLES);
 
+export const PROJECT_INVITATION_STATUSES = ["pending", "accepted", "declined"] as const;
+export type ProjectInvitationStatus = (typeof PROJECT_INVITATION_STATUSES)[number];
+export const projectInvitationStatusEnum = pgEnum(
+  "project_invitation_status",
+  PROJECT_INVITATION_STATUSES,
+);
+
 export const FRIENDSHIP_STATUSES = ["pending", "accepted", "declined", "blocked"] as const;
 export type FriendshipStatus = (typeof FRIENDSHIP_STATUSES)[number];
 export const friendshipStatusEnum = pgEnum("friendship_status", FRIENDSHIP_STATUSES);
@@ -92,6 +99,32 @@ export const projectMembers = pgTable(
     uniqueIndex("project_members_single_owner")
       .on(table.projectId)
       .where(sql`${table.role} = 'owner'`),
+  ],
+);
+
+export const projectInvitations = pgTable(
+  "project_invitations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id),
+    inviterId: uuid("inviter_id")
+      .notNull()
+      .references(() => users.id),
+    inviteeId: uuid("invitee_id")
+      .notNull()
+      .references(() => users.id),
+    status: projectInvitationStatusEnum("status").notNull().default("pending"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    respondedAt: timestamp("responded_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("project_invitations_pending_unique")
+      .on(table.projectId, table.inviteeId)
+      .where(sql`${table.status} = 'pending'`),
+    index("project_invitations_invitee_id_idx").on(table.inviteeId),
+    check("project_invitations_not_self", sql`${table.inviterId} <> ${table.inviteeId}`),
   ],
 );
 

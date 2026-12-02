@@ -22,7 +22,7 @@ Bisher gehörte jedes Projekt genau einem User (`projects.user_id`). Künftig so
 
 ## Konsequenzen
 
-- Das Hinzufügen eines Mitglieds ist ein einzelnes `INSERT` in `project_members`. Die Einladungs-Endpunkte können direkt darauf aufbauen.
+- Das Hinzufügen eines Mitglieds ist ein einzelnes `INSERT` in `project_members`. Die Einladungen (Nachtrag 2026-12-02) bauen darauf auf: Eine eigene Tabelle `project_invitations` hält offene, angenommene und abgelehnte Einladungen. Erst beim Annehmen entsteht in derselben Transaktion die Zeile in `project_members`. Niemand wird ungefragt Mitglied. Das Muster entspricht den Freundschaftsanfragen.
 - Die Projekt-Antworten enthalten `role`, damit das Frontend Aktionen wie Löschen nur dem Owner anbietet.
-- Das Übertragen der Owner-Rolle oder das Verlassen eines Projekts durch den Owner ist noch nicht geregelt. Der Unique-Index erzwingt, dass beim Übertragen zuerst die alte Owner-Zeile geändert wird.
+- Mitglieder können ein Projekt verlassen, der Owner nicht. Das Übertragen der Owner-Rolle ist noch nicht geregelt. Der Unique-Index erzwingt, dass beim Übertragen zuerst die alte Owner-Zeile geändert wird.
 - Ein Projekt ohne Mitglieder ist für niemanden erreichbar. Das betrifft nur Altprojekte, bei denen `user_id` schon vorher `NULL` war.
