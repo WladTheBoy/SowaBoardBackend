@@ -1,13 +1,13 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { and, eq, exists } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { authMiddleware, type AuthEnv } from "../auth";
 import { db } from "../db";
+import { getProjectRole, isProjectMember } from "../db/projectAccess";
 import {
   TICKET_PRIORITIES,
   TICKET_STATUSES,
   ticketPriorities,
   ticketStatuses,
-  projects,
   tickets,
 } from "../db/schema";
 import { validationErrorResponse } from "../validation";
@@ -41,15 +41,6 @@ const errorSchema = z.object({ error: z.string() });
 
 function reportDatabaseError(operation: string, error: unknown): void {
   console.error(`Ticket ${operation} failed:`, error);
-}
-
-function ticketOwnedByUser(userId: string) {
-  return exists(
-    db
-      .select({ id: projects.id })
-      .from(projects)
-      .where(and(eq(projects.id, tickets.projectId), eq(projects.userId, userId))),
-  );
 }
 
 const ticketFields = {
@@ -164,17 +155,7 @@ ticketsRoutes.openapi(
   async (c) => {
     const ticket = c.req.valid("json");
     try {
-      const [project] = await db
-        .select({ id: projects.id })
-        .from(projects)
-        .where(
-          and(
-            eq(projects.id, ticket.projectId),
-            eq(projects.userId, c.get("authenticatedUser").id),
-          ),
-        )
-        .limit(1);
-      if (!project) {
+      if (!(await getProjectRole(ticket.projectId, c.get("authenticatedUser").id))) {
         return c.json({ error: "Project not found" }, 404);
       }
 
@@ -210,8 +191,7 @@ ticketsRoutes.openapi(
       const result = await db
         .select(ticketFields)
         .from(tickets)
-        .innerJoin(projects, eq(tickets.projectId, projects.id))
-        .where(eq(projects.userId, c.get("authenticatedUser").id));
+        .where(isProjectMember(tickets.projectId, c.get("authenticatedUser").id));
       return c.json(result, 200);
     } catch (error) {
       reportDatabaseError("listing", error);
@@ -250,11 +230,10 @@ ticketsRoutes.openapi(
       const [ticket] = await db
         .select(ticketFields)
         .from(tickets)
-        .innerJoin(projects, eq(tickets.projectId, projects.id))
         .where(
           and(
             eq(tickets.id, id),
-            eq(projects.userId, c.get("authenticatedUser").id),
+            isProjectMember(tickets.projectId, c.get("authenticatedUser").id),
           ),
         )
         .limit(1);
@@ -310,26 +289,17 @@ ticketsRoutes.openapi(
     const changes = c.req.valid("json");
     const userId = c.get("authenticatedUser").id;
     try {
-      if (changes.projectId !== undefined) {
-        const [project] = await db
-          .select({ id: projects.id })
-          .from(projects)
-          .where(
-            and(
-              eq(projects.id, changes.projectId),
-              eq(projects.userId, userId),
-            ),
-          )
-          .limit(1);
-        if (!project) {
-          return c.json({ error: "Project not found" }, 404);
-        }
+      if (
+        changes.projectId !== undefined &&
+        !(await getProjectRole(changes.projectId, userId))
+      ) {
+        return c.json({ error: "Project not found" }, 404);
       }
 
       const [ticket] = await db
         .update(tickets)
         .set(changes)
-        .where(and(eq(tickets.id, id), ticketOwnedByUser(userId)))
+        .where(and(eq(tickets.id, id), isProjectMember(tickets.projectId, userId)))
         .returning();
       if (!ticket) {
         return c.json({ error: "Ticket not found" }, 404);
@@ -372,7 +342,7 @@ ticketsRoutes.openapi(
         .where(
           and(
             eq(tickets.id, id),
-            ticketOwnedByUser(c.get("authenticatedUser").id),
+            isProjectMember(tickets.projectId, c.get("authenticatedUser").id),
           ),
         )
         .returning({ id: tickets.id });

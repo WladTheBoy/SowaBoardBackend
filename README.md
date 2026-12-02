@@ -76,8 +76,8 @@ Die Ticket-Tabelle und ihre Status-/Prioritätswerte werden ebenfalls über Driz
 
 Pages sind authentifizierte Projekt-Dokumente mit Markdown-/Textinhalt und optionaler Elternseite. Endpunkte:
 
-- `POST /pages` — Seite zu einem eigenen Projekt anlegen
-- `GET /pages?projectId=<uuid>` — eigene Seiten optional nach Projekt filtern
+- `POST /pages` — Seite in einem Projekt anlegen, in dem man Mitglied ist
+- `GET /pages?projectId=<uuid>` — Seiten aller eigenen Projekte (Mitgliedschaft), optional nach Projekt filtern
 - `GET /pages/{id}` — Seite abrufen
 - `PATCH /pages/{id}` — Titel, Inhalt, Icon, Elternseite oder Sortierung ändern
 - `DELETE /pages/{id}` — Seite löschen; Seiten mit Unterseiten müssen zuerst geleert werden
@@ -101,15 +101,18 @@ bun run db:migrate
 
 ## Projekt- und Ticketzugriff
 
-Jedes neu erstellte Projekt wird intern dem angemeldeten Nutzer zugeordnet. Projektlisten sowie Abruf, Bearbeitung und Löschung eines Projekts sind auf diesen Eigentümer beschränkt. Tickets erben die Zugriffsrechte ihres Projekts: Ticketlisten, Einzelabrufe, Änderungen und Löschungen prüfen den Projekteigentümer. Ein Ticket kann nur einem Projekt des angemeldeten Nutzers zugeordnet werden.
+Ein Projekt kann mehrere Mitglieder haben, ein Nutzer kann in mehreren Projekten sein. Die Zuordnung steht in der Tabelle `project_members` mit der Rolle `owner` oder `member`. Wer ein Projekt anlegt, wird dessen `owner`. Pro Projekt gibt es höchstens einen Owner.
 
-Die neue Spalte `projects.user_id` ist bei bestehenden Projekten zunächst `NULL`, da sich deren Ersteller rückwirkend nicht feststellen lässt. Diese Projekte und ihre Tickets werden Nutzern nicht angezeigt, bis sie manuell einem Eigentümer zugeordnet werden, zum Beispiel:
+Alle Mitglieder dürfen das Projekt sehen und ändern und haben vollen Zugriff auf dessen Tickets und Pages. Löschen darf nur der Owner, andere Mitglieder bekommen `403`. Nichtmitglieder bekommen bei allen Projekt-, Ticket- und Page-Endpunkten `404`. Die Antworten der Projekt-Endpunkte enthalten im Feld `role` die Rolle des angemeldeten Nutzers.
+
+Mitglieder einladen geht noch nicht über die API. Bis dahin lässt sich ein Mitglied direkt in der Datenbank eintragen:
 
 ```sql
-UPDATE projects
-SET user_id = '<USER_UUID>'
-WHERE user_id IS NULL;
+INSERT INTO project_members (project_id, user_id, role)
+VALUES ('<PROJECT_UUID>', '<USER_UUID>', 'member');
 ```
+
+Projekte, die vor der Einführung der Eigentümer angelegt wurden, haben kein Mitglied und sind für niemanden sichtbar. Sie werden auf dieselbe Weise mit `role = 'owner'` einem Nutzer zugeordnet.
 
 ## Authentifizierung
 
@@ -123,7 +126,7 @@ Der Login läuft über den Username, nicht über die E-Mail. Accounts, die vor E
 
 ## Rollen und erster Admin
 
-Jeder User hat die Rolle `admin` oder `user`. Über `/auth/register` registrierte Accounts sind immer `user`. Admins dürfen über `POST /users` Accounts anlegen, fremde Accounts ändern und löschen und Rollen vergeben. Normale User können nur ihren eigenen Account ändern und löschen. Ein Admin kann seine eigene Rolle nicht ändern und seinen eigenen Account nicht löschen. Das geht nur durch einen anderen Admin, so bleibt immer mindestens ein Admin übrig. Die Rolle betrifft nur die User-Verwaltung. Projekte, Tickets und Pages sieht weiterhin nur der Projekteigentümer.
+Jeder User hat die Rolle `admin` oder `user`. Über `/auth/register` registrierte Accounts sind immer `user`. Admins dürfen über `POST /users` Accounts anlegen, fremde Accounts ändern und löschen und Rollen vergeben. Normale User können nur ihren eigenen Account ändern und löschen. Ein Admin kann seine eigene Rolle nicht ändern und seinen eigenen Account nicht löschen. Das geht nur durch einen anderen Admin, so bleibt immer mindestens ein Admin übrig. Die Rolle betrifft nur die User-Verwaltung. Projekte, Tickets und Pages sehen auch Admins nur, wenn sie Mitglied des Projekts sind.
 
 Nach der Migration gibt es noch keinen Admin. Den ersten Admin direkt in der Datenbank festlegen:
 

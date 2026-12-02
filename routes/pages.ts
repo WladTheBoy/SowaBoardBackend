@@ -1,8 +1,9 @@
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
-import { and, eq, exists } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { authMiddleware, type AuthEnv } from "../auth";
 import { db } from "../db";
-import { pages, projects } from "../db/schema";
+import { getProjectRole, isProjectMember } from "../db/projectAccess";
+import { pages } from "../db/schema";
 import { validationErrorResponse, validationErrorSchema } from "../validation";
 
 const pageSchema = z.object({
@@ -58,24 +59,6 @@ const pageFields = {
 
 function reportDatabaseError(operation: string, error: unknown): void {
   console.error(`Page ${operation} failed:`, error);
-}
-
-function pageOwnedByUser(userId: string) {
-  return exists(
-    db
-      .select({ id: projects.id })
-      .from(projects)
-      .where(and(eq(projects.id, pages.projectId), eq(projects.userId, userId))),
-  );
-}
-
-async function projectBelongsToUser(projectId: string, userId: string): Promise<boolean> {
-  const [project] = await db
-    .select({ id: projects.id })
-    .from(projects)
-    .where(and(eq(projects.id, projectId), eq(projects.userId, userId)))
-    .limit(1);
-  return project !== undefined;
 }
 
 async function parentBelongsToProject(
@@ -155,7 +138,7 @@ pagesRoutes.openapi(
     const input = c.req.valid("json");
     const userId = c.get("authenticatedUser").id;
     try {
-      if (!(await projectBelongsToUser(input.projectId, userId))) {
+      if (!(await getProjectRole(input.projectId, userId))) {
         return c.json({ error: "Project not found" }, 404);
       }
 
@@ -206,7 +189,7 @@ pagesRoutes.openapi(
     const { projectId } = c.req.valid("query");
     const userId = c.get("authenticatedUser").id;
     try {
-      const conditions = [pageOwnedByUser(userId)];
+      const conditions = [isProjectMember(pages.projectId, userId)];
       if (projectId) conditions.push(eq(pages.projectId, projectId));
 
       const result = await db
@@ -254,7 +237,7 @@ pagesRoutes.openapi(
         .where(
           and(
             eq(pages.id, c.req.valid("param").id),
-            pageOwnedByUser(c.get("authenticatedUser").id),
+            isProjectMember(pages.projectId, c.get("authenticatedUser").id),
           ),
         )
         .limit(1);
@@ -314,7 +297,7 @@ pagesRoutes.openapi(
       const [currentPage] = await db
         .select({ id: pages.id, projectId: pages.projectId })
         .from(pages)
-        .where(and(eq(pages.id, id), pageOwnedByUser(userId)))
+        .where(and(eq(pages.id, id), isProjectMember(pages.projectId, userId)))
         .limit(1);
       if (!currentPage) {
         return c.json({ error: "Page not found" }, 404);
@@ -338,7 +321,7 @@ pagesRoutes.openapi(
           updatedById: userId,
           updatedAt: new Date(),
         })
-        .where(and(eq(pages.id, id), pageOwnedByUser(userId)))
+        .where(and(eq(pages.id, id), isProjectMember(pages.projectId, userId)))
         .returning(pageFields);
       if (!page) {
         return c.json({ error: "Page not found" }, 404);
@@ -384,7 +367,7 @@ pagesRoutes.openapi(
       const [page] = await db
         .select({ id: pages.id })
         .from(pages)
-        .where(and(eq(pages.id, id), pageOwnedByUser(userId)))
+        .where(and(eq(pages.id, id), isProjectMember(pages.projectId, userId)))
         .limit(1);
       if (!page) {
         return c.json({ error: "Page not found" }, 404);

@@ -29,6 +29,10 @@ export const USER_ROLES = ["admin", "user"] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 export const userRoleEnum = pgEnum("user_role", USER_ROLES);
 
+export const PROJECT_MEMBER_ROLES = ["owner", "member"] as const;
+export type ProjectMemberRole = (typeof PROJECT_MEMBER_ROLES)[number];
+export const projectMemberRoleEnum = pgEnum("project_member_role", PROJECT_MEMBER_ROLES);
+
 export const FRIENDSHIP_STATUSES = ["pending", "accepted", "declined", "blocked"] as const;
 export type FriendshipStatus = (typeof FRIENDSHIP_STATUSES)[number];
 export const friendshipStatusEnum = pgEnum("friendship_status", FRIENDSHIP_STATUSES);
@@ -66,10 +70,30 @@ export const users = pgTable(
 
 export const projects = pgTable("projects", {
   id: uuid("id").defaultRandom().primaryKey(),
-  userId: uuid("user_id").references(() => users.id),
   name: text("name").notNull(),
   color: projectColorEnum("color").notNull(),
 });
+
+export const projectMembers = pgTable(
+  "project_members",
+  {
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id),
+    role: projectMemberRoleEnum("role").notNull().default("member"),
+    joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.projectId, table.userId] }),
+    index("project_members_user_id_idx").on(table.userId),
+    uniqueIndex("project_members_single_owner")
+      .on(table.projectId)
+      .where(sql`${table.role} = 'owner'`),
+  ],
+);
 
 export const pages = pgTable("pages", {
   id: uuid("id").defaultRandom().primaryKey(),

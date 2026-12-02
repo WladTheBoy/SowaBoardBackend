@@ -2,13 +2,17 @@ import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { and, eq } from "drizzle-orm";
 import { authMiddleware, type AuthEnv } from "../auth";
 import { db } from "../db";
-import { PROJECT_COLORS, projects } from "../db/schema";
+import { getProjectRole } from "../db/projectAccess";
+import { PROJECT_COLORS, PROJECT_MEMBER_ROLES, projectMembers, projects } from "../db/schema";
 import { validationErrorResponse } from "../validation";
 
 const projectSchema = z.object({
   id: z.uuid(),
   name: z.string(),
   color: z.enum(PROJECT_COLORS),
+  role: z
+    .enum(PROJECT_MEMBER_ROLES)
+    .describe("Role of the authenticated user in this project"),
 });
 
 const projectInputSchema = z.object({
@@ -23,6 +27,7 @@ const projectFields = {
   name: projects.name,
   color: projects.color,
 };
+const memberProjectFields = { ...projectFields, role: projectMembers.role };
 
 function isReferencedProject(error: unknown): boolean {
   let current = error;
@@ -70,15 +75,19 @@ projectsRoutes.openapi(
     },
   }),
   async (c) => {
+    const userId = c.get("authenticatedUser").id;
     try {
-      const [project] = await db
-        .insert(projects)
-        .values({
-          ...c.req.valid("json"),
-          userId: c.get("authenticatedUser").id,
-        })
-        .returning(projectFields);
-      return c.json(project!, 201);
+      const project = await db.transaction(async (tx) => {
+        const [created] = await tx
+          .insert(projects)
+          .values(c.req.valid("json"))
+          .returning(projectFields);
+        await tx
+          .insert(projectMembers)
+          .values({ projectId: created!.id, userId, role: "owner" });
+        return { ...created!, role: "owner" as const };
+      });
+      return c.json(project, 201);
     } catch (error) {
       reportDatabaseError("creation", error);
       return c.json({ error: "Could not create project" }, 500);
@@ -108,9 +117,15 @@ projectsRoutes.openapi(
     try {
       return c.json(
         await db
-          .select(projectFields)
+          .select(memberProjectFields)
           .from(projects)
-          .where(eq(projects.userId, c.get("authenticatedUser").id)),
+          .innerJoin(
+            projectMembers,
+            and(
+              eq(projectMembers.projectId, projects.id),
+              eq(projectMembers.userId, c.get("authenticatedUser").id),
+            ),
+          ),
         200,
       );
     } catch (error) {
@@ -147,14 +162,16 @@ projectsRoutes.openapi(
   async (c) => {
     try {
       const [project] = await db
-        .select(projectFields)
+        .select(memberProjectFields)
         .from(projects)
-        .where(
+        .innerJoin(
+          projectMembers,
           and(
-            eq(projects.id, c.req.valid("param").id),
-            eq(projects.userId, c.get("authenticatedUser").id),
+            eq(projectMembers.projectId, projects.id),
+            eq(projectMembers.userId, c.get("authenticatedUser").id),
           ),
         )
+        .where(eq(projects.id, c.req.valid("param").id))
         .limit(1);
       if (!project) {
         return c.json({ error: "Project not found" }, 404);
@@ -204,22 +221,23 @@ projectsRoutes.openapi(
     },
   }),
   async (c) => {
+    const { id } = c.req.valid("param");
     try {
+      const role = await getProjectRole(id, c.get("authenticatedUser").id);
+      if (!role) {
+        return c.json({ error: "Project not found" }, 404);
+      }
+
       const [project] = await db
         .update(projects)
         .set(c.req.valid("json"))
-        .where(
-          and(
-            eq(projects.id, c.req.valid("param").id),
-            eq(projects.userId, c.get("authenticatedUser").id),
-          ),
-        )
+        .where(eq(projects.id, id))
         .returning(projectFields);
       if (!project) {
         return c.json({ error: "Project not found" }, 404);
       }
 
-      return c.json(project, 200);
+      return c.json({ ...project, role }, 200);
     } catch (error) {
       reportDatabaseError("update", error);
       return c.json({ error: "Could not update project" }, 500);
@@ -238,6 +256,10 @@ projectsRoutes.openapi(
     responses: {
       204: { description: "Project deleted" },
       400: validationErrorResponse,
+      403: {
+        description: "Only the project owner can delete the project",
+        content: { "application/json": { schema: errorSchema } },
+      },
       404: {
         description: "Project not found",
         content: { "application/json": { schema: errorSchema } },
@@ -253,17 +275,25 @@ projectsRoutes.openapi(
     },
   }),
   async (c) => {
+    const { id } = c.req.valid("param");
     try {
-      const [project] = await db
-        .delete(projects)
-        .where(
-          and(
-            eq(projects.id, c.req.valid("param").id),
-            eq(projects.userId, c.get("authenticatedUser").id),
-          ),
-        )
-        .returning({ id: projects.id });
-      if (!project) {
+      const role = await getProjectRole(id, c.get("authenticatedUser").id);
+      if (!role) {
+        return c.json({ error: "Project not found" }, 404);
+      }
+      if (role !== "owner") {
+        return c.json({ error: "Only the project owner can delete the project" }, 403);
+      }
+
+      const deleted = await db.transaction(async (tx) => {
+        await tx.delete(projectMembers).where(eq(projectMembers.projectId, id));
+        const [project] = await tx
+          .delete(projects)
+          .where(eq(projects.id, id))
+          .returning({ id: projects.id });
+        return project !== undefined;
+      });
+      if (!deleted) {
         return c.json({ error: "Project not found" }, 404);
       }
 

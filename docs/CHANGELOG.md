@@ -2,6 +2,25 @@
 
 Chronologisches Protokoll aller Änderungen durch Claude. Neue Einträge kommen oben dazu.
 
+## 2026-12-02 – Projekte mit mehreren Mitgliedern
+
+**Typ:** feat
+**Zusammenfassung:** User und Projekte stehen jetzt in einer n:m-Beziehung über die Tabelle `project_members` mit der Rolle `owner` oder `member`. Alle Mitglieder haben Zugriff auf Projekt, Tickets und Pages, löschen darf nur der Owner. Grundlage für spätere Einladungen.
+**Geänderte Dateien:**
+- `db/schema.ts` – Enum `project_member_role`, Tabelle `project_members`, `projects.userId` entfernt
+- `drizzle/0010_lean_big_bertha.sql`, `drizzle/meta/0010_snapshot.json`, `drizzle/meta/_journal.json` – Migration mit Übernahme der bisherigen Eigentümer als `owner`
+- `db/projectAccess.ts` – neu: `isProjectMember`, `getProjectRole`
+- `routes/projects.ts` – Zugriff über Mitgliedschaft, Anlegen und Löschen in Transaktionen, Feld `role` in allen Antworten, 403 bei DELETE durch Nicht-Owner
+- `routes/tickets.ts`, `routes/pages.ts` – Eigentümerprüfungen durch Mitgliedschaftsprüfung ersetzt
+- `tests/helpers.ts` – `addProjectMember`, Cleanup räumt Projekte, Tickets, Pages und Mitgliedschaften auf
+- `tests/projects.test.ts` – neu (6 Tests)
+- `README.md` – Abschnitt Projekt- und Ticketzugriff, Page-Endpunkte, Hinweis zu Admins
+- `docs/PROJECT_STRUCTURE.md`, `docs/API.md`, `docs/decisions/0003-project-membership.md` – aktualisiert bzw. neu
+  **Hinweise:**
+  - Migration 0010 ist auf die Entwicklungs-DB angewendet (dort gab es keine Projekte). Andere Umgebungen brauchen `bun run db:migrate`. Die Spalte `projects.user_id` wird dabei entfernt.
+  - API: `role` ist neues Pflichtfeld in `projectSchema`, `DELETE /projects/{id}` kann 403 liefern. Im Frontend `openapi/openapi.yaml` aktualisieren und `bun run api:generate` ausführen.
+  - Offen: Endpunkte zum Einladen, Entfernen und Verlassen sowie das Übertragen der Owner-Rolle.
+
 ## 2026-12-01 – E-Mail-Adresse für User
 
 **Typ:** feat

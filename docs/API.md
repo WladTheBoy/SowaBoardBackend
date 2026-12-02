@@ -73,33 +73,36 @@ User-Verwaltung mit globaler Rolle (`admin` / `user`). Gelöschte User (`isDelet
 
 ## Projects (`routes/projects.ts`)
 
-Es werden nur Projekte des angemeldeten Users sichtbar und bearbeitbar. Fremde Projekte ergeben 404.
+Zugriff haben alle Mitglieder des Projekts (`project_members`). Nichtmitglieder bekommen 404. Wer ein Projekt anlegt, wird `owner`.
 
-| Methode | Pfad             | Zweck                       | Request                                   | Response          | JWT | Statuscodes   |
-| ------- | ---------------- | --------------------------- | ----------------------------------------- | ----------------- | --- | ------------- |
-| POST    | `/projects`      | Projekt anlegen             | `projectInputSchema` (`name`, `color`)    | `projectSchema`   | ja  | 201           |
-| GET     | `/projects`      | Eigene Projekte auflisten   | –                                         | `projectSchema[]` | ja  | 200           |
-| GET     | `/projects/{id}` | Projekt abrufen             | `projectIdParams`                         | `projectSchema`   | ja  | 200, 404      |
-| PATCH   | `/projects/{id}` | Projekt ändern              | `projectInputSchema.partial()`            | `projectSchema`   | ja  | 200, 404      |
-| DELETE  | `/projects/{id}` | Projekt löschen             | `projectIdParams`                         | –                 | ja  | 204, 404, 409 |
+| Methode | Pfad             | Zweck                       | Request                                   | Response          | JWT | Statuscodes        |
+| ------- | ---------------- | --------------------------- | ----------------------------------------- | ----------------- | --- | ------------------ |
+| POST    | `/projects`      | Projekt anlegen             | `projectInputSchema` (`name`, `color`)    | `projectSchema`   | ja  | 201                |
+| GET     | `/projects`      | Projekte mit Mitgliedschaft | –                                         | `projectSchema[]` | ja  | 200                |
+| GET     | `/projects/{id}` | Projekt abrufen             | `projectIdParams`                         | `projectSchema`   | ja  | 200, 404           |
+| PATCH   | `/projects/{id}` | Projekt ändern (Mitglieder) | `projectInputSchema.partial()`            | `projectSchema`   | ja  | 200, 404           |
+| DELETE  | `/projects/{id}` | Projekt löschen (nur Owner) | `projectIdParams`                         | –                 | ja  | 204, 403, 404, 409 |
 
-`projectSchema`: `{ id, name, color }`, `color` ist eines von `violet`, `orange`, `cyan`. 409 kommt, solange noch Tickets oder Pages auf das Projekt verweisen.
+- `projectSchema`: `{ id, name, color, role }`. `color` ist eines von `violet`, `orange`, `cyan`. `role` ist die Rolle des angemeldeten Users im Projekt, `owner` oder `member`.
+- DELETE durch ein Mitglied ohne Owner-Rolle ergibt `403 { "error": "Only the project owner can delete the project" }`.
+- 409 kommt, solange noch Tickets oder Pages auf das Projekt verweisen. Die Mitgliedschaften bleiben dann erhalten.
+- Endpunkte zum Einladen oder Entfernen von Mitgliedern gibt es noch nicht.
 
 ## Tickets (`routes/tickets.ts`)
 
-Tickets erben die Rechte ihres Projekts.
+Tickets erben die Rechte ihres Projekts: Jedes Mitglied darf sie lesen, anlegen, ändern und löschen.
 
 | Methode | Pfad                 | Zweck                          | Request                                | Response                | JWT | Statuscodes |
 | ------- | -------------------- | ------------------------------ | -------------------------------------- | ----------------------- | --- | ----------- |
 | GET     | `/ticket-statuses`   | Erlaubte Status-Werte          | –                                      | `ticketStatusSchema[]`  | ja  | 200         |
 | GET     | `/ticket-priorities` | Erlaubte Prioritäts-Werte      | –                                      | `ticketPrioritySchema[]`| ja  | 200         |
 | POST    | `/tickets`           | Ticket anlegen                 | `ticketInputSchema`                    | `ticketSchema`          | ja  | 201, 404    |
-| GET     | `/tickets`           | Tickets eigener Projekte       | –                                      | `ticketSchema[]`        | ja  | 200         |
+| GET     | `/tickets`           | Tickets aller Projekte mit Mitgliedschaft | –                                      | `ticketSchema[]`        | ja  | 200         |
 | GET     | `/tickets/{id}`      | Ticket abrufen                 | `ticketIdParams`                       | `ticketSchema`          | ja  | 200, 404    |
 | PATCH   | `/tickets/{id}`      | Ticket ändern                  | `ticketInputSchema.partial()`          | `ticketSchema`          | ja  | 200, 404    |
 | DELETE  | `/tickets/{id}`      | Ticket hart löschen            | `ticketIdParams`                       | –                       | ja  | 204, 404    |
 
-`ticketInputSchema`: `{ projectId, title, description, priority, assignee, status, label }`. Status ist einer von `todo`, `in-progress`, `done`, Priorität einer von `Niedrig`, `Mittel`, `Hoch`. `assignee` ist freier Text. Bei POST und PATCH mit einem `projectId`, das nicht dem User gehört, kommt 404.
+`ticketInputSchema`: `{ projectId, title, description, priority, assignee, status, label }`. Status ist einer von `todo`, `in-progress`, `done`, Priorität einer von `Niedrig`, `Mittel`, `Hoch`. `assignee` ist freier Text. Bei POST und PATCH mit einem `projectId`, in dem der User kein Mitglied ist, kommt 404.
 
 ## Pages (`routes/pages.ts`)
 
@@ -108,7 +111,7 @@ Seiten sind Projektdokumente mit optionaler Elternseite. Sie erben die Rechte ih
 | Methode | Pfad                       | Zweck                                 | Request                                  | Response       | JWT | Statuscodes        |
 | ------- | -------------------------- | ------------------------------------- | ---------------------------------------- | -------------- | --- | ------------------ |
 | POST    | `/pages`                   | Seite anlegen                         | `pageCreateSchema`                       | `pageSchema`   | ja  | 201, 404           |
-| GET     | `/pages?projectId=<uuid>`  | Eigene Seiten, optional nach Projekt  | `listPagesQuery`                         | `pageSchema[]` | ja  | 200                |
+| GET     | `/pages?projectId=<uuid>`  | Seiten aller Projekte mit Mitgliedschaft, optional nach Projekt | `listPagesQuery`                         | `pageSchema[]` | ja  | 200                |
 | GET     | `/pages/{id}`              | Seite abrufen                         | `pageIdParams`                           | `pageSchema`   | ja  | 200, 404           |
 | PATCH   | `/pages/{id}`              | Titel, Inhalt, Icon, Eltern, Reihenfolge ändern | `pageUpdateSchema`             | `pageSchema`   | ja  | 200, 400, 404      |
 | DELETE  | `/pages/{id}`              | Seite hart löschen                    | `pageIdParams`                           | –              | ja  | 204, 404, 409      |

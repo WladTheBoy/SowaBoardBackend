@@ -1,7 +1,17 @@
 import { inArray, or } from "drizzle-orm";
 import server from "../index";
 import { db } from "../db";
-import { conversationMembers, conversations, friendships, messages, users } from "../db/schema";
+import {
+  conversationMembers,
+  conversations,
+  friendships,
+  messages,
+  pages,
+  projectMembers,
+  projects,
+  tickets,
+  users,
+} from "../db/schema";
 
 export type TestUser = { id: string; username: string; email: string; token: string };
 
@@ -74,6 +84,11 @@ export async function makeFriends(a: TestUser, b: TestUser): Promise<void> {
   }
 }
 
+// Stands in for the invitation flow, which does not exist yet.
+export async function addProjectMember(projectId: string, user: TestUser): Promise<void> {
+  await db.insert(projectMembers).values({ projectId, userId: user.id, role: "member" });
+}
+
 // Removes every row the test users touched, children first because no foreign key cascades.
 export async function cleanupTestUsers(testUsers: TestUser[]): Promise<void> {
   const ids = testUsers.map((user) => user.id);
@@ -93,6 +108,19 @@ export async function cleanupTestUsers(testUsers: TestUser[]): Promise<void> {
         .delete(conversationMembers)
         .where(inArray(conversationMembers.conversationId, conversationIds));
       await tx.delete(conversations).where(inArray(conversations.id, conversationIds));
+    }
+    const projectIds = (
+      await tx
+        .select({ id: projectMembers.projectId })
+        .from(projectMembers)
+        .where(inArray(projectMembers.userId, ids))
+    ).map((row) => row.id);
+
+    if (projectIds.length > 0) {
+      await tx.delete(pages).where(inArray(pages.projectId, projectIds));
+      await tx.delete(tickets).where(inArray(tickets.projectId, projectIds));
+      await tx.delete(projectMembers).where(inArray(projectMembers.projectId, projectIds));
+      await tx.delete(projects).where(inArray(projects.id, projectIds));
     }
     await tx
       .delete(friendships)

@@ -1,6 +1,6 @@
 # Projektstruktur
 
-_Zuletzt aktualisiert: 2026-12-01 – E-Mail-Adresse für User_
+_Zuletzt aktualisiert: 2026-12-02 – Projekte mit mehreren Mitgliedern_
 
 ## Überblick
 
@@ -16,21 +16,23 @@ SowaBoardBackend/
 ├── db.ts                 # postgres-Client + Drizzle-Instanz (db)
 ├── db/
 │   ├── schema.ts         # Drizzle-Tabellen, Enums, Konstanten (Status, Prioritäten, Farben, Rollen, Freundschafts- und Chat-Typen)
-│   └── errors.ts         # Erkennung von Postgres-Fehlern (isUniqueViolation, isUsernameConflict, isEmailConflict)
+│   ├── errors.ts         # Erkennung von Postgres-Fehlern (isUniqueViolation, isUsernameConflict, isEmailConflict)
+│   └── projectAccess.ts  # Mitgliedschaftsprüfung für Projekte (isProjectMember, getProjectRole)
 ├── routes/
 │   ├── auth.ts           # /auth/register, /auth/login, /auth/me
 │   ├── users.ts          # /users CRUD (geschützt)
-│   ├── projects.ts       # /projects CRUD (geschützt, eigentümerbezogen)
+│   ├── projects.ts       # /projects CRUD (geschützt, nur Mitglieder, Löschen nur Owner)
 │   ├── tickets.ts        # /tickets CRUD, /ticket-statuses, /ticket-priorities (geschützt)
 │   ├── pages.ts          # /pages CRUD (geschützt, Seitenhierarchie)
 │   ├── friends.ts        # /friends, /friends/requests (geschützt)
 │   └── conversations.ts  # /conversations, Nachrichten, Lesemarker (geschützt, nur Mitglieder)
 ├── tests/
-│   ├── helpers.ts        # request() über server.fetch, Test-User (mit E-Mail) anlegen, Freundschaft herstellen, Aufräumen
+│   ├── helpers.ts        # request() über server.fetch, Test-User (mit E-Mail) anlegen, Freundschaft herstellen, Projektmitglied eintragen, Aufräumen
 │   ├── auth.test.ts      # Tests für E-Mail bei Registrierung, Eindeutigkeit und Sichtbarkeit
+│   ├── projects.test.ts  # Tests für Projektmitgliedschaft, Owner-/Member-Rechte, geteilte Tickets und Pages
 │   ├── friends.test.ts   # Tests für /friends
 │   └── conversations.test.ts # Tests für /conversations
-├── drizzle/              # Generierte SQL-Migrationen 0000–0009 + meta/ (Snapshots, Journal)
+├── drizzle/              # Generierte SQL-Migrationen 0000–0010 + meta/ (Snapshots, Journal)
 ├── drizzle.config.ts     # drizzle-kit-Konfiguration (Schema, Ausgabeordner, DATABASE_URL)
 ├── docs/                 # Projektdokumentation für Claude und Entwickler (inkl. decisions/ für ADRs)
 ├── .env.example          # Vorlage für Umgebungsvariablen
@@ -76,7 +78,8 @@ PostgreSQL über `postgres` (postgres.js) und `drizzle-orm/postgres-js`. Das Sch
 | Tabelle             | Zweck / wichtige Spalten                                                                                     | Beziehungen                                         |
 | ------------------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------- |
 | `users`             | `id` (uuid), `username` (unique `users_username_unique`), `email` (nullable, kleingeschrieben, Unique-Index `users_email_unique` auf `lower(email)`), `password` (Bun-Hash), `is_deleted` (Soft-Delete), `role` (pg-Enum `user_role`: `admin`/`user`, Standard `user`) | –                                                   |
-| `projects`          | `id` (uuid), `user_id` (Eigentümer, nullable), `name`, `color` (pg-Enum `project_color`)                     | `user_id` -> `users.id`                             |
+| `projects`          | `id` (uuid), `name`, `color` (pg-Enum `project_color`)                                                      | Mitglieder über `project_members`                   |
+| `project_members`   | PK `(project_id, user_id)`, `role` (pg-Enum `project_member_role`: `owner`/`member`, Standard `member`), `joined_at`. Index `project_members_user_id_idx`, partieller Unique-Index `project_members_single_owner` (höchstens ein Owner pro Projekt) | `project_id` -> `projects.id`, `user_id` -> `users.id` |
 | `tickets`           | `id`, `project_id`, `title`, `description`, `priority`, `assignee` (freier Text), `status`, `label`          | `project_id` -> `projects.id`, `priority`/`status` -> Lookup-Tabellen |
 | `ticket_statuses`   | `value` (PK): `todo`, `in-progress`, `done` (in Migration 0002 eingetragen)                                    | –                                                   |
 | `ticket_priorities` | `value` (PK): `Niedrig`, `Mittel`, `Hoch` (in Migration 0002 eingetragen)                                      | –                                                   |
@@ -105,12 +108,20 @@ Migrationen:
 | `0007_robust_wallow.sql`      | Enum `user_role`, `users.role` (Standard `user`)              |
 | `0008_woozy_toxin.sql`        | Enums `friendship_status`, `conversation_type`, Tabellen `friendships`, `conversations`, `conversation_members`, `messages` |
 | `0009_colossal_miracleman.sql`| `users.email` (nullable), Unique-Index `users_email_unique` auf `lower(email)` |
+| `0010_lean_big_bertha.sql`    | Enum `project_member_role`, Tabelle `project_members`, Übernahme von `projects.user_id` als `owner` (manuell ergänztes `INSERT ... SELECT`), danach `projects.user_id` entfernt |
 
 ### Zugriffsmodell
 
-- **Projekte:** gehören dem User, der sie anlegt (`projects.user_id`). Abfragen, Ändern und Löschen sind auf den Eigentümer beschränkt. Altprojekte mit `user_id = NULL` sind für niemanden sichtbar.
-- **Tickets und Pages:** erben die Rechte ihres Projekts. Geprüft wird per `innerJoin` oder per `exists`-Subquery auf `projects.user_id` (`ticketOwnedByUser`, `pageOwnedByUser`). Wer ein Projekt angibt, das nicht ihm gehört, bekommt 404.
+- **Projekte:** n:m zwischen Users und Projects über `project_members`, siehe `docs/decisions/0003-project-membership.md`.
+  - Wer ein Projekt anlegt, wird `owner`. Projekt und Mitgliedschaft entstehen in einer Transaktion.
+  - Alle Mitglieder dürfen das Projekt lesen und ändern (`PATCH`). Löschen darf nur der Owner, sonst 403. Nichtmitglieder bekommen 404.
+  - Beim Löschen werden Mitgliedschaften und Projekt in einer Transaktion entfernt. Hängen noch Tickets oder Pages daran, wird alles zurückgerollt (409).
+  - Projekt-Antworten enthalten `role`, die Rolle des angemeldeten Users.
+  - Einladungen gibt es noch nicht. Sie sollen später Zeilen mit `role = 'member'` anlegen, voraussichtlich nur für Freunde.
+  - Altprojekte ohne Eigentümer (vor Migration 0005) haben kein Mitglied und sind für niemanden sichtbar.
+- **Tickets und Pages:** erben die Rechte ihres Projekts, jedes Mitglied hat vollen Zugriff. Geprüft wird mit `isProjectMember(<tabelle>.projectId, userId)` aus `db/projectAccess.ts` (`exists`-Subquery auf `project_members`). Vor dem Anlegen oder Verschieben in ein Projekt prüft `getProjectRole`. Wer ein Projekt angibt, in dem er kein Mitglied ist, bekommt 404.
 - **Users:** Es gibt eine globale Rolle (`users.role`), `admin` oder `user`. Sie betrifft nur die User-Verwaltung, Admins sehen keine fremden Projekte, Tickets oder Pages.
+  - Admins haben keine Sonderrechte bei Projekten, sie brauchen dort eine Mitgliedschaft wie jeder andere User.
   - Lesen (`GET /users`, `GET /users/{id}`) ist für alle angemeldeten User erlaubt. Das Frontend nutzt die Liste für die Auswahl der Assignees.
   - **E-Mail:** Pflicht bei `/auth/register` und `POST /users`, änderbar per `PATCH`. Fremde E-Mails sieht nur ein Admin. Für alle anderen ist `email` bei fremden Usern `null` (`hideForeignEmail`, gleiche Regel wie `canManageUser`). Altaccounts ohne E-Mail haben `null`. Login läuft weiter nur über den Username. Eine Bestätigung per Mail gibt es nicht.
   - `POST /users` ist nur für Admins erlaubt. Die öffentliche Registrierung (`/auth/register`) legt immer `user` an.
@@ -164,6 +175,7 @@ Vorlage: `.env.example`. `.env` steht in `.gitignore`.
 - **Löschen:** User werden soft-gelöscht (`is_deleted`). Projekte, Tickets und Pages werden hart gelöscht. Projekte mit Tickets oder Pages ergeben 409 (über den FK-Fehler). Pages mit Unterseiten ergeben 409 (wird vorab geprüft).
 - **Seitenhierarchie:** Die Elternseite muss im selben Projekt liegen. Zyklen werden per Schleife über die `parent_id`-Kette erkannt (`parentWouldCreateCycle`).
 - **Sprache:** API-Texte, Meldungen und OpenAPI-Beschreibungen sind englisch. README und `/docs` sind deutsch. Die Prioritätswerte sind deutsch (`Niedrig`, `Mittel`, `Hoch`).
+- **Projektzugriff:** Neue Routen mit Projektbezug prüfen nur über `isProjectMember` (in `where`-Klauseln) und `getProjectRole` (vorab, z. B. für 403 vs. 404) aus `db/projectAccess.ts`. Keine eigenen Joins auf `project_members` in den Routen, Ausnahme ist die Projektliste, die `role` mitselektiert.
 - **Postgres-Constraints erkennen:** `isUniqueViolation(error, constraintName)` aus `db/errors.ts`. Bei Konflikten durch parallele Requests (zum Beispiel `friendships_pair_unique`, `messages_sender_client_message_unique`) wird einmal neu ausgewertet, statt 500 zu liefern.
 - **Cursor-Pagination:** Kein Offset. Der Cursor ist opak (base64url aus `createdAt|id`), abgefragt wird mit `(created_at, id) < (cursor)` und `limit + 1`.
 - **Tests:** Neue Endpunkte bekommen Tests in `tests/`. Test-User und ihre Daten werden in `afterAll` aufgeräumt.
@@ -177,3 +189,4 @@ Vorlage: `.env.example`. `.env` steht in `.gitignore`.
 - **`projects.isReferencedProject`:** liegt noch lokal in `routes/projects.ts` statt in `db/errors.ts`. Die Funktion funktioniert, weil sie nur `code` prüft.
 - Mehrfach vorhandene Hilfsfunktionen und Schemas (`errorSchema`, `reportDatabaseError`, Username-/E-Mail-/Passwort-Schemas) in den einzelnen Routendateien.
 - Die Prüfung auf Unterseiten und das Löschen einer Page laufen nicht in einer Transaktion.
+- `PATCH` und `DELETE /projects/{id}` prüfen die Rolle mit `getProjectRole` und schreiben danach in einer eigenen Abfrage. Solange sich Mitglieder nicht entfernen lassen, ist das unkritisch. Mit Einladungen und Entfernen sollte die Prüfung in dieselbe Transaktion oder in die `where`-Klausel wandern.
