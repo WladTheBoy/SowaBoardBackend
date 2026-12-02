@@ -117,7 +117,8 @@ Neue Mitglieder kommen über Einladungen dazu:
 Mitglieder verwalten:
 
 - `GET /projects/{id}/members` — Mitgliederliste, Owner zuerst
-- `DELETE /projects/{id}/members/{userId}` — der Owner entfernt ein Mitglied, ein Mitglied verlässt mit der eigenen `userId` das Projekt. Der Owner kann das Projekt nicht verlassen, nur löschen.
+- `DELETE /projects/{id}/members/{userId}` — der Owner entfernt ein Mitglied, ein Mitglied verlässt mit der eigenen `userId` das Projekt. Der Owner kann das Projekt erst verlassen, wenn er die Owner-Rolle abgegeben hat.
+- `POST /projects/{id}/transfer-ownership` — der Owner überträgt die Owner-Rolle per `userId` an ein Mitglied und wird selbst `member`
 
 Projekte, die vor der Einführung der Eigentümer angelegt wurden, haben kein Mitglied und sind für niemanden sichtbar. Sie lassen sich direkt in der Datenbank einem Owner zuordnen:
 

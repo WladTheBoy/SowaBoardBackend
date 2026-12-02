@@ -2,6 +2,27 @@
 
 Chronologisches Protokoll aller Änderungen durch Claude. Neue Einträge kommen oben dazu.
 
+## 2026-12-02 – Gemeinsames Projekt-Schema
+
+**Typ:** refactor
+**Zusammenfassung:** `projectSchema` wird aus `routes/projects.ts` exportiert und in `routes/projectInvitations.ts` und `routes/projectMembers.ts` wiederverwendet. Die Kopien `joinedProjectSchema` und `projectWithRoleSchema` sind entfernt. Die OpenAPI-Spec ist byte-identisch zu vorher.
+**Geänderte Dateien:**
+- `routes/projects.ts` – `projectSchema` exportiert
+- `routes/projectInvitations.ts` – `joinedProjectSchema` durch Import ersetzt, ungenutzten Import entfernt
+- `routes/projectMembers.ts` – `projectWithRoleSchema` durch Import ersetzt, ungenutzten Import entfernt
+- `docs/PROJECT_STRUCTURE.md`, `docs/API.md` – Konvention ergänzt, Schemanamen angepasst
+  **Hinweise:** Keine API-Änderung, das Frontend muss nichts tun.
+
+## 2026-12-02 – Owner-Rolle übertragen
+
+**Typ:** feat
+**Zusammenfassung:** Der Owner eines Projekts kann die Owner-Rolle über `POST /projects/{id}/transfer-ownership` an ein bestehendes Mitglied übertragen und wird selbst `member`. Danach kann er das Projekt auch verlassen.
+**Geänderte Dateien:**
+- `routes/projectMembers.ts` – Endpunkt, `transferOwnership` (Transaktion mit Zeilensperre), `transferOwnershipBody`, `projectWithRoleSchema`
+- `tests/projectInvitations.test.ts` – 2 Tests für Übertragung und Fehlerfälle
+- `README.md`, `docs/API.md`, `docs/PROJECT_STRUCTURE.md`, `docs/decisions/0003-project-membership.md` – aktualisiert
+  **Hinweise:** Neuer Endpunkt, keine Migration. Im Frontend `openapi/openapi.yaml` aktualisieren und `bun run api:generate` ausführen.
+
 ## 2026-12-02 – Auth-Middleware nur einmal pro Request
 
 **Typ:** perf

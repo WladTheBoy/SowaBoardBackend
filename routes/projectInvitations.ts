@@ -9,13 +9,13 @@ import { getProjectRole } from "../db/projectAccess";
 import {
   PROJECT_COLORS,
   PROJECT_INVITATION_STATUSES,
-  PROJECT_MEMBER_ROLES,
   projectInvitations,
   projectMembers,
   projects,
   users,
 } from "../db/schema";
 import { validationErrorResponse, validationErrorSchema } from "../validation";
+import { projectSchema } from "./projects";
 
 const userSummarySchema = z.object({ id: z.uuid(), username: z.string() });
 
@@ -32,22 +32,13 @@ const createInvitationBody = z.object({
   userId: z.uuid().describe("Id of the friend to invite"),
 });
 
-const joinedProjectSchema = z.object({
-  id: z.uuid(),
-  name: z.string(),
-  color: z.enum(PROJECT_COLORS),
-  role: z
-    .enum(PROJECT_MEMBER_ROLES)
-    .describe("Role of the authenticated user in this project"),
-});
-
 const projectIdParams = z.object({ id: z.uuid() });
 const invitationIdParams = z.object({ id: z.uuid() });
 const projectInvitationParams = z.object({ id: z.uuid(), invitationId: z.uuid() });
 const errorSchema = z.object({ error: z.string() });
 
 type ProjectInvitation = z.infer<typeof projectInvitationSchema>;
-type JoinedProject = z.infer<typeof joinedProjectSchema>;
+type Project = z.infer<typeof projectSchema>;
 
 const inviter = alias(users, "inviter");
 const invitee = alias(users, "invitee");
@@ -82,7 +73,7 @@ async function isMember(projectId: string, userId: string): Promise<boolean> {
 async function acceptInvitation(
   invitationId: string,
   userId: string,
-): Promise<JoinedProject | null> {
+): Promise<Project | null> {
   return db.transaction(async (tx) => {
     const [invitation] = await tx
       .select({ projectId: projectInvitations.projectId })
@@ -364,7 +355,7 @@ projectInvitationsRoutes.openapi(
     responses: {
       200: {
         description: "Invitation accepted",
-        content: { "application/json": { schema: joinedProjectSchema } },
+        content: { "application/json": { schema: projectSchema } },
       },
       400: validationErrorResponse,
       404: {

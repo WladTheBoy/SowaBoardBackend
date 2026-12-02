@@ -265,3 +265,88 @@ describe("DELETE /projects/{id} with invitations", () => {
     expect(invitations.json).toEqual([]);
   });
 });
+
+describe("POST /projects/{id}/transfer-ownership", () => {
+  function transfer(from: TestUser, projectId: string, userId: string) {
+    return request("POST", `/projects/${projectId}/transfer-ownership`, {
+      token: from.token,
+      body: { userId },
+    });
+  }
+
+  test("swaps the roles and hands over owner rights", async () => {
+    const [owner, member, friendOfMember] = [await newUser(), await newUser(), await newUser()];
+    await makeFriends(owner, member);
+    await makeFriends(member, friendOfMember);
+    const projectId = await createProject(owner);
+    await inviteAndAccept(owner, projectId, member);
+
+    const transferred = await transfer(owner, projectId, member.id);
+    expect(transferred.status).toBe(200);
+    expect(transferred.json).toEqual({
+      id: projectId,
+      name: "Shared board",
+      color: "orange",
+      role: "member",
+    });
+
+    const members = await request("GET", `/projects/${projectId}/members`, {
+      token: owner.token,
+    });
+    expect(members.json).toMatchObject([
+      { userId: member.id, role: "owner" },
+      { userId: owner.id, role: "member" },
+    ]);
+    const newOwnerView = await request("GET", `/projects/${projectId}`, { token: member.token });
+    expect(newOwnerView.json).toMatchObject({ role: "owner" });
+
+    const invited = await invite(member, projectId, friendOfMember.id);
+    expect(invited.status).toBe(201);
+
+    const formerOwnerDeletes = await request("DELETE", `/projects/${projectId}`, {
+      token: owner.token,
+    });
+    expect(formerOwnerDeletes.status).toBe(403);
+
+    const formerOwnerLeaves = await request(
+      "DELETE",
+      `/projects/${projectId}/members/${owner.id}`,
+      { token: owner.token },
+    );
+    expect(formerOwnerLeaves.status).toBe(204);
+
+    const deleted = await request("DELETE", `/projects/${projectId}`, { token: member.token });
+    expect(deleted.status).toBe(204);
+  });
+
+  test("rejects members, non-members, non-member targets and yourself", async () => {
+    const [owner, member, stranger] = [await newUser(), await newUser(), await newUser()];
+    await makeFriends(owner, member);
+    const projectId = await createProject(owner);
+    await inviteAndAccept(owner, projectId, member);
+
+    const byMember = await transfer(member, projectId, member.id);
+    expect(byMember.status).toBe(403);
+    expect(byMember.json).toEqual({ error: "Only the project owner can transfer ownership" });
+
+    const byStranger = await transfer(stranger, projectId, stranger.id);
+    expect(byStranger.status).toBe(404);
+    expect(byStranger.json).toEqual({ error: "Project not found" });
+
+    const toStranger = await transfer(owner, projectId, stranger.id);
+    expect(toStranger.status).toBe(404);
+    expect(toStranger.json).toEqual({ error: "Member not found" });
+
+    const toSelf = await transfer(owner, projectId, owner.id);
+    expect(toSelf.status).toBe(400);
+    expect(toSelf.json).toEqual({ error: "You already own this project" });
+
+    const members = await request("GET", `/projects/${projectId}/members`, {
+      token: owner.token,
+    });
+    expect(members.json).toMatchObject([
+      { userId: owner.id, role: "owner" },
+      { userId: member.id, role: "member" },
+    ]);
+  });
+});

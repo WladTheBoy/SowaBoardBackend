@@ -12,7 +12,7 @@ import {
 } from "../db/schema";
 import { validationErrorResponse } from "../validation";
 
-const projectSchema = z.object({
+export const projectSchema = z.object({
   id: z.uuid(),
   name: z.string(),
   color: z.enum(PROJECT_COLORS),

@@ -1,6 +1,6 @@
 # Projektstruktur
 
-_Zuletzt aktualisiert: 2026-12-02 – Auth-Middleware nur einmal pro Request_
+_Zuletzt aktualisiert: 2026-12-02 – Gemeinsames Projekt-Schema_
 
 ## Überblick
 
@@ -23,7 +23,7 @@ SowaBoardBackend/
 │   ├── auth.ts           # /auth/register, /auth/login, /auth/me
 │   ├── users.ts          # /users CRUD (geschützt)
 │   ├── projects.ts       # /projects CRUD (geschützt, nur Mitglieder, Löschen nur Owner)
-│   ├── projectMembers.ts # /projects/{id}/members: Liste, Entfernen, Verlassen (geschützt)
+│   ├── projectMembers.ts # /projects/{id}/members: Liste, Entfernen, Verlassen; /projects/{id}/transfer-ownership (geschützt)
 │   ├── projectInvitations.ts # /projects/{id}/invitations, /project-invitations: Einladen, Annehmen, Ablehnen, Zurückziehen (geschützt)
 │   ├── tickets.ts        # /tickets CRUD, /ticket-statuses, /ticket-priorities (geschützt)
 │   ├── pages.ts          # /pages CRUD (geschützt, Seitenhierarchie)
@@ -63,7 +63,7 @@ Nicht Teil dieses Repositorys. Das Frontend liegt in `../SowaBoard` (Electron, R
   - Das Haupt-App wird mit `defaultHook: validationHook` erzeugt. Die eingehängten Router erben den Hook, weil `@hono/zod-openapi` ihn zur Laufzeit in den Eltern-Apps sucht. Die Router brauchen deshalb keinen eigenen Hook.
   - `app.onError`: Eine `HTTPException`, zum Beispiel bei kaputtem JSON, wird zu `{ error }` mit ihrem Status. Alles andere wird geloggt und als `500 { error: "Internal server error" }` beantwortet.
   - `app.notFound` liefert `404 { error: "Not found" }`.
-- **Zod-Schemas (Ort):** Direkt in der jeweiligen Routendatei, oben definiert (z. B. `ticketInputSchema`, `pageCreateSchema`). Es gibt keine gemeinsame Schema-Datei. Erlaubte Werte für Status, Prioritäten und Farben kommen als `as const`-Arrays aus `db/schema.ts`.
+- **Zod-Schemas (Ort):** Direkt in der jeweiligen Routendatei, oben definiert (z. B. `ticketInputSchema`, `pageCreateSchema`). Es gibt keine gemeinsame Schema-Datei. Braucht eine andere Routendatei das Schema einer Ressource, wird es aus deren Routendatei exportiert und importiert, nicht kopiert (Beispiel: `projectSchema` aus `routes/projects.ts` in `projectInvitations.ts` und `projectMembers.ts`). Erlaubte Werte für Status, Prioritäten und Farben kommen als `as const`-Arrays aus `db/schema.ts`.
 - **OpenAPI / Swagger:** OpenAPI 3.1, erzeugt über `app.getOpenAPI31Document`. Die Spezifikation liegt unter `GET /openapi.yaml` (als YAML-Download), die Swagger-UI unter `GET /docs`. Das Security-Schema `BearerAuth` ist in `index.ts` registriert.
 - **Öffentliche Routen:** `/`, `/health/db`, `/docs`, `/openapi.yaml`, `/auth/register`, `/auth/login`. Alle anderen Routen erfordern ein JWT.
 
@@ -133,7 +133,8 @@ Migrationen:
   - Annehmen läuft in einer Transaktion: Einladung mit `FOR UPDATE` sperren, Status setzen, Mitglied mit `ON CONFLICT DO NOTHING` eintragen. Die Antwort ist das Projekt mit `role`.
   - Offene Einladungen eines Projekts sehen alle Mitglieder, zurückziehen darf nur der Owner. Fremde oder nicht offene Einladungen ergeben 404.
   - Beim Löschen eines Projekts werden zuerst alle Einladungen, dann die Mitgliedschaften gelöscht (eine Transaktion).
-- **Projektmitglieder (`routes/projectMembers.ts`):** Die Liste sehen alle Mitglieder, Owner zuerst, gelöschte User ausgeblendet. Der Owner entfernt Mitglieder, ein Mitglied kann nur sich selbst entfernen (Verlassen). Der Owner kann nicht verlassen (409), ein Übertragen der Owner-Rolle gibt es noch nicht.
+- **Projektmitglieder (`routes/projectMembers.ts`):** Die Liste sehen alle Mitglieder, Owner zuerst, gelöschte User ausgeblendet. Der Owner entfernt Mitglieder, ein Mitglied kann nur sich selbst entfernen (Verlassen). Der Owner kann nicht verlassen (409), er muss vorher die Owner-Rolle übertragen.
+  - **Owner übertragen** (`POST /projects/{id}/transfer-ownership`): nur durch den Owner und nur an ein bestehendes Mitglied. Alles läuft in einer Transaktion (`transferOwnership`): eigene Zeile mit `FOR UPDATE` sperren und Rolle prüfen, Zielzeile sperren, dann zuerst den Aufrufer auf `member` und danach das Ziel auf `owner` setzen. Die Reihenfolge ist wegen `project_members_single_owner` nötig. Die Sperre sorgt dafür, dass zwei gleichzeitige Übertragungen nacheinander laufen. Offene Einladungen behalten den alten Owner als `inviter`, verwaltet werden sie danach vom neuen Owner.
 - **Users:** Es gibt eine globale Rolle (`users.role`), `admin` oder `user`. Sie betrifft nur die User-Verwaltung, Admins sehen keine fremden Projekte, Tickets oder Pages.
   - Admins haben keine Sonderrechte bei Projekten, sie brauchen dort eine Mitgliedschaft wie jeder andere User.
   - Lesen (`GET /users`, `GET /users/{id}`) ist für alle angemeldeten User erlaubt. Das Frontend nutzt die Liste für die Auswahl der Assignees.
@@ -201,6 +202,6 @@ Vorlage: `.env.example`. `.env` steht in `.gitignore`.
 - **Unklare Meldung bei leeren PATCH-Bodies:** Die `refine`-Regeln („mindestens ein Feld“) haben keine eigene Meldung. Ein leerer Body liefert deshalb `details: [{ path: "", message: "Invalid input" }]`.
 - **Sensible Daten im Fehler-Log:** `reportDatabaseError` schreibt den ganzen `DrizzleQueryError` ins Log, inklusive der Query-Parameter. Bei fehlgeschlagenen Inserts oder Updates landen so Passwort-Hashes und Seiteninhalte in der Konsole.
 - **`projects.isReferencedProject`:** liegt noch lokal in `routes/projects.ts` statt in `db/errors.ts`. Die Funktion funktioniert, weil sie nur `code` prüft.
-- Mehrfach vorhandene Hilfsfunktionen und Schemas (`errorSchema`, `reportDatabaseError`, Username-/E-Mail-/Passwort-Schemas) in den einzelnen Routendateien. Dazu gehört auch `joinedProjectSchema` in `routes/projectInvitations.ts`, eine Kopie von `projectSchema` aus `routes/projects.ts`.
+- Mehrfach vorhandene Hilfsfunktionen und Schemas (`errorSchema`, `reportDatabaseError`, Username-/E-Mail-/Passwort-Schemas) in den einzelnen Routendateien.
 - Die Prüfung auf Unterseiten und das Löschen einer Page laufen nicht in einer Transaktion.
 - **Rollenprüfung nicht atomar:** `PATCH /projects/{id}`, `DELETE /projects/{id}`, das Einladen und das Entfernen von Mitgliedern prüfen die Rolle mit `getProjectRole` und schreiben danach in einer eigenen Abfrage. Ein Mitglied, das genau in diesem Moment entfernt wird, kann so noch einen PATCH durchbringen. Die Folgen sind gering. Sauberer wäre die Prüfung in derselben Transaktion oder in der `where`-Klausel.

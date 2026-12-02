@@ -94,9 +94,15 @@ Zugriff haben alle Mitglieder des Projekts (`project_members`). Nichtmitglieder 
 | ------- | --------------------------------- | --------------------------------------- | -------------- | ------------------------ | --- | ----------------------- |
 | GET     | `/projects/{id}/members`          | Mitglieder auflisten (für Mitglieder)   | `projectIdParams` | `projectMemberSchema[]` | ja  | 200, 404                |
 | DELETE  | `/projects/{id}/members/{userId}` | Mitglied entfernen oder Projekt verlassen | `memberParams` | –                      | ja  | 204, 403, 404, 409      |
+| POST    | `/projects/{id}/transfer-ownership` | Owner-Rolle an ein Mitglied übertragen (nur Owner) | `transferOwnershipBody` (`userId`) | `projectSchema` | ja | 200, 400, 403, 404 |
 
 - `projectMemberSchema`: `{ userId, username, role, joinedAt }`. Sortiert: Owner zuerst, dann nach `joinedAt`. Gelöschte User erscheinen nicht.
-- DELETE: Der Owner darf jedes Mitglied entfernen. Ein Mitglied darf nur sich selbst entfernen, sonst `403 { "error": "Only the project owner can remove other members" }`. Der Owner kann sich nicht selbst entfernen: `409 { "error": "The project owner cannot leave the project" }`. Unbekanntes Mitglied: `404 { "error": "Member not found" }`.
+- DELETE: Der Owner darf jedes Mitglied entfernen. Ein Mitglied darf nur sich selbst entfernen, sonst `403 { "error": "Only the project owner can remove other members" }`. Der Owner kann sich nicht selbst entfernen: `409 { "error": "The project owner cannot leave the project" }`. Unbekanntes Mitglied: `404 { "error": "Member not found" }`. Wer als Owner gehen will, überträgt vorher die Owner-Rolle.
+- POST `transfer-ownership`: Der bisherige Owner wird `member`, das Ziel `owner`. Die Antwort ist das Projekt mit der neuen Rolle des Aufrufers (`role: "member"`). Fehlerfälle:
+  - Nichtmitglied: 404 `Project not found`
+  - Mitglied ohne Owner-Rolle: 403 `Only the project owner can transfer ownership`
+  - An sich selbst: 400 `You already own this project`
+  - Ziel ist kein Mitglied: 404 `Member not found`. Nur Mitglieder können Owner werden.
 
 ## Project Invitations (`routes/projectInvitations.ts`)
 
@@ -106,11 +112,11 @@ Zugriff haben alle Mitglieder des Projekts (`project_members`). Nichtmitglieder 
 | GET     | `/projects/{id}/invitations`                 | Offene Einladungen des Projekts      | `projectIdParams`          | `projectInvitationSchema[]` | ja  | 200, 404                |
 | DELETE  | `/projects/{id}/invitations/{invitationId}`  | Offene Einladung zurückziehen (nur Owner) | `projectInvitationParams` | –                      | ja  | 204, 403, 404           |
 | GET     | `/project-invitations`                       | Eigene offene Einladungen            | –                          | `projectInvitationSchema[]` | ja  | 200                     |
-| POST    | `/project-invitations/{id}/accept`           | Einladung annehmen                   | `invitationIdParams`       | `joinedProjectSchema`       | ja  | 200, 404                |
+| POST    | `/project-invitations/{id}/accept`           | Einladung annehmen                   | `invitationIdParams`       | `projectSchema`             | ja  | 200, 404                |
 | POST    | `/project-invitations/{id}/decline`          | Einladung ablehnen                   | `invitationIdParams`       | –                           | ja  | 204, 404                |
 
 - `projectInvitationSchema`: `{ id, project: { id, name, color }, inviter: { id, username }, invitee: { id, username }, status, createdAt }`. `status` ist `pending`, `accepted` oder `declined`. Listen enthalten nur `pending`, älteste zuerst.
-- `joinedProjectSchema`: wie `projectSchema`, `{ id, name, color, role }`.
+- Die Accept-Antwort ist `projectSchema` aus `routes/projects.ts`, `{ id, name, color, role }` mit `role: "member"`.
 - POST `/projects/{id}/invitations`, Fehlerfälle:
   - Nichtmitglied: 404 `Project not found`
   - Mitglied ohne Owner-Rolle: 403 `Only the project owner can invite members`
